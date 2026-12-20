@@ -1,11 +1,13 @@
 'use server';
 
 import { refresh } from 'next/cache';
+import { after } from 'next/server';
 import type { FormState } from '@/app/actions';
 import { getDb } from '@/lib/db';
 import { DepositError, sendDeposit } from '@/lib/deposits';
 import { parseStake } from '@/lib/format';
 import { requirePlayer } from '@/lib/session';
+import { showDeposit } from '@/lib/telegram';
 
 export async function sendPayment(_: FormState, form: FormData): Promise<FormState> {
   const { id } = await requirePlayer();
@@ -14,7 +16,9 @@ export async function sendPayment(_: FormState, form: FormData): Promise<FormSta
   const screenshot = file instanceof File && file.size > 0 ? new Uint8Array(await file.arrayBuffer()) : null;
   const report = { method: text('method'), amount: parseStake(text('amount')) ?? NaN, reference: text('reference'), screenshot };
   try {
-    await sendDeposit(await getDb(), id, report, Date.now());
+    const db = await getDb();
+    const payment = await sendDeposit(db, id, report, Date.now());
+    after(() => showDeposit(db, payment)); // the player doesn't wait for Telegram
   } catch (error) {
     if (error instanceof DepositError) return { error: error.message };
     throw error;

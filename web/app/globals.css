@@ -342,6 +342,7 @@ button.odds:hover:not(:disabled) { border-color: var(--ink); }
 .tiles dd { display: grid; }
 .tiles strong { font: 700 34px/1.15 var(--font-display), sans-serif; font-variant-numeric: tabular-nums; }
 .switches { display: flex; flex-wrap: wrap; gap: 12px; align-items: start; }
+.guide { display: grid; gap: 6px; margin: 0 0 14px; padding-left: 22px; }
 .switches form { display: grid; gap: 8px; justify-items: start; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px 16px; align-items: end; }
 .fields .button { justify-self: start; }

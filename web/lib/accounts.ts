@@ -4,7 +4,7 @@ import type { Queries } from './db.ts';
 import { getHouse } from './house.ts';
 
 const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>;
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export type Role = 'player' | 'admin';
 export const SESSION_DAYS = 30;
@@ -13,7 +13,7 @@ const FAILURE_WINDOW = 10 * 60_000;
 
 export const isUsername = (name: string) => /^[A-Za-z0-9_]{3,20}$/.test(name);
 
-async function hashPassword(password: string) {
+export async function hashPassword(password: string) {
   const salt = randomBytes(16);
   return `${salt.toString('hex')}:${(await derive(password, salt, 64)).toString('hex')}`;
 }
@@ -24,11 +24,15 @@ async function checkPassword(password: string, stored: string) {
 }
 
 /** Returns the new user's id, or null if the name is taken. */
-export async function createUser(db: Queries, name: string, password: string, now: number) {
-  const hash = await hashPassword(password);
+export const createUser = async (db: Queries, name: string, password: string, now: number) =>
+  insertUser(db, name, await hashPassword(password), null, now);
+
+/** Returns the new user's id, or null if the name or phone number is taken. */
+export async function insertUser(db: Queries, name: string, passwordHash: string, phone: string | null, now: number) {
   const row = await db.get(
-    'INSERT INTO users (name, password, balance, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING id',
-    name, hash, (await getHouse(db)).startBalance, now,
+    `INSERT INTO users (name, password, phone, balance, created_at) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT DO NOTHING RETURNING id`,
+    name, passwordHash, phone, (await getHouse(db)).startBalance, now,
   );
   return row ? Number(row.id) : null;
 }

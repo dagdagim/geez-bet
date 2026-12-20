@@ -4,7 +4,10 @@ import Link from 'next/link';
 import { useActionState } from 'react';
 import { login, register, type FormState } from '@/app/actions';
 
-export function AuthForm({ mode, credits }: { mode: 'login' | 'register'; credits?: string }) {
+type Props = { mode: 'login' | 'register'; credits?: string; phone?: boolean };
+
+/** `phone` asks for a phone number, to send a code to. */
+export function AuthForm({ mode, credits, phone }: Props) {
   const joining = mode === 'register';
   const [state, action, pending] = useActionState<FormState, FormData>(joining ? register : login, {});
   return (
@@ -23,12 +26,22 @@ export function AuthForm({ mode, credits }: { mode: 'login' | 'register'; credit
         {joining && (
           <>
             <p id="password-help" className="muted">At least 8 characters.</p>
+            {phone && (
+              <>
+                <label htmlFor="phone">Phone number</label>
+                <input
+                  id="phone" name="phone" type="tel" autoComplete="tel" required maxLength={30}
+                  aria-describedby="phone-help" defaultValue={state.phone}
+                />
+                <p id="phone-help" className="muted">We send a code to it by SMS.</p>
+              </>
+            )}
             <label className="check"><input type="checkbox" name="adult" required /> I am 18 or over</label>
           </>
         )}
         {state.error && <p className="notice bad" role="alert">{state.error}</p>}
         <button className="button wide" disabled={pending}>
-          {pending ? 'One moment…' : joining ? 'Create account' : 'Sign in'}
+          {pending ? 'One moment…' : joining ? (phone ? 'Send the code' : 'Create account') : 'Sign in'}
         </button>
       </form>
       <p>

@@ -16,7 +16,7 @@ type Admin = { id: number; name: string };
 export const PAGE = 50;
 
 /** Makes a change and writes down who did what. `work` returns the sentence for the log. */
-async function act(db: Db, admin: Admin, now: number, work: (db: Queries) => string | Promise<string>) {
+export async function act(db: Db, admin: Admin, now: number, work: (db: Queries) => string | Promise<string>) {
   return db.transaction(async (db) => {
     const action = await work(db);
     await db.run('INSERT INTO admin_log (at, admin, action) VALUES ($1, $2, $3)', now, admin.name, action);
@@ -206,15 +206,16 @@ export async function setHouse(db: Db, admin: Admin, now: number, change: Partia
 // ------------------------------------------------------------------ players
 
 export type Player = {
-  id: number; name: string; balance: number; createdAt: number; role: Role; blocked: boolean; money: Money;
+  id: number; name: string; balance: number; phone: string | null; createdAt: number; role: Role; blocked: boolean; money: Money;
 };
 
-const PLAYERS = `SELECT users.id, name, balance, created_at, role, blocked,
+const PLAYERS = `SELECT users.id, name, phone, balance, created_at, role, blocked,
   count(bets.id) AS bets, coalesce(sum(stake), 0) AS staked, coalesce(sum(paid), 0) AS paid
   FROM users LEFT JOIN bets ON bets.user_id = users.id AND bets.status IN ('WON', 'LOST')`;
 const readPlayer = (row: Record<string, unknown>): Player => ({
   id: Number(row.id),
   name: String(row.name),
+  phone: row.phone === null ? null : String(row.phone),
   balance: Number(row.balance),
   createdAt: Number(row.created_at),
   role: row.role as Role,

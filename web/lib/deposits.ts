@@ -50,6 +50,7 @@ export function imageType(bytes: Uint8Array) {
 
 type Report = { method: string; amount: number; reference: string; screenshot: Uint8Array | null };
 
+/** Returns the payment's id. */
 export async function sendDeposit(db: Db, userId: number, report: Report, now: number) {
   const { amount, screenshot } = report;
   const method = report.method as Method;
@@ -66,7 +67,7 @@ export async function sendDeposit(db: Db, userId: number, report: Report, now: n
   if (screenshot && screenshot.length > MAX_SCREENSHOT) throw new DepositError('That picture is too big. The limit is 4 MB.');
   if (screenshot && !imageType(screenshot)) throw new DepositError('The screenshot must be a JPG, PNG or WebP picture.');
 
-  await db.transaction(async (db) => {
+  return db.transaction(async (db) => {
     const waiting = await db.all("SELECT reference FROM deposits WHERE user_id = $1 AND status = 'PENDING'", userId);
     if (reference && waiting.some((row) => row.reference === reference)) {
       throw new DepositError('You have already sent this payment. It is waiting for the admin.');
@@ -75,10 +76,12 @@ export async function sendDeposit(db: Db, userId: number, report: Report, now: n
       throw new DepositError(`You have ${MAX_WAITING} payments waiting. Send more once the admin has checked them.`);
     }
     if (reference && await isUsed(db, reference)) throw new DepositError('That transaction ID has already been used.');
-    await db.run(
-      'INSERT INTO deposits (user_id, method, amount, reference, sent_at, screenshot) VALUES ($1, $2, $3, $4, $5, $6)',
+    const row = await db.get(
+      `INSERT INTO deposits (user_id, method, amount, reference, sent_at, screenshot) VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id`,
       userId, method, amount, reference, now, screenshot,
     );
+    return Number(row!.id);
   });
 }
 
@@ -88,17 +91,18 @@ export const isUsed = async (db: Queries, reference: string) =>
 
 /** Waiting payments come oldest first, finished ones newest first. */
 export async function listDeposits(
-  db: Queries, filter: { waiting?: boolean; userId?: number }, limit: number, offset = 0,
+  db: Queries, filter: { waiting?: boolean; userId?: number; id?: number }, limit: number, offset = 0,
 ): Promise<Deposit[]> {
-  const { waiting = null, userId = null } = filter;
+  const { waiting = null, userId = null, id = null } = filter;
   const rows = await db.all(
     `SELECT d.id, user_id, name, method, amount, credited, reference, screenshot IS NOT NULL AS pictured, status, note, sent_at,
        (SELECT string_agg(DISTINCT u.name, ', ') FROM deposits other JOIN users u ON u.id = other.user_id
         WHERE other.reference = d.reference AND other.user_id <> d.user_id AND other.status <> 'REFUSED') AS same_as
      FROM deposits d JOIN users ON users.id = d.user_id
      WHERE ($1::boolean IS NULL OR (status = 'PENDING') = $1) AND ($2::bigint IS NULL OR user_id = $2)
-     ORDER BY d.id ${waiting ? 'ASC' : 'DESC'} LIMIT $3 OFFSET $4`,
-    waiting, userId, limit, offset,
+       AND ($3::bigint IS NULL OR d.id = $3)
+     ORDER BY d.id ${waiting ? 'ASC' : 'DESC'} LIMIT $4 OFFSET $5`,
+    waiting, userId, id, limit, offset,
   );
   return rows.map((row) => ({
     id: Number(row.id),

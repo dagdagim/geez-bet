@@ -132,6 +132,31 @@ const STEPS = [
   CREATE UNIQUE INDEX deposits_once ON deposits (reference) WHERE status = 'ACCEPTED';
   CREATE INDEX deposits_waiting ON deposits (id) WHERE status = 'PENDING';
   `,
+  `
+  ALTER TABLE users
+    ADD COLUMN phone text UNIQUE,
+    -- The Telegram account that may decide on payments for this admin, and when it was connected.
+    ADD COLUMN telegram bigint UNIQUE,
+    ADD COLUMN telegram_at bigint NOT NULL DEFAULT 0;
+  -- Where the payment was shown in Telegram.
+  ALTER TABLE deposits ADD COLUMN telegram_chat bigint, ADD COLUMN telegram_message bigint;
+  -- Accounts that are waiting for the code in a text message.
+  CREATE TABLE sign_ups (
+    token_hash text PRIMARY KEY,
+    name text NOT NULL,
+    password text NOT NULL,
+    phone text NOT NULL,
+    code_hash text NOT NULL,
+    tries integer NOT NULL DEFAULT 0,
+    sent_at bigint NOT NULL
+  );
+  -- Text messages sent in the last day, to keep anyone from running up the bill.
+  CREATE TABLE texts (
+    phone text NOT NULL,
+    ip text NOT NULL,
+    at bigint NOT NULL
+  );
+  `,
 ];
 
 const queries = ({ query }: Connection): Queries => ({

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { saveSettings } from '@/app/admin/actions';
 import { ActionForm } from '@/components/ActionForm';
+import { TelegramPanel } from '@/components/TelegramPanel';
 import { getDb } from '@/lib/db';
 import { getHouse } from '@/lib/house';
 import { requireAdmin } from '@/lib/session';
@@ -16,7 +17,7 @@ const AMOUNTS = [
 const ACCOUNTS = [['telebirr', 'Telebirr number'], ['cbe', 'CBE account number']] as const;
 
 export default async function SettingsPage() {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const house = await getHouse(await getDb());
   return (
     <>
@@ -55,6 +56,7 @@ export default async function SettingsPage() {
           </div>
         </ActionForm>
       </section>
+      <TelegramPanel admin={admin.id} />
     </>
   );
 }

@@ -1,6 +1,8 @@
 'use server';
 
 import { refresh } from 'next/cache';
+import { headers } from 'next/headers';
+import { after } from 'next/server';
 import type { FormState } from '@/app/actions';
 import type { Role } from '@/lib/accounts';
 import {
@@ -10,6 +12,7 @@ import {
 import { getDb, type Db } from '@/lib/db';
 import { parseStake } from '@/lib/format';
 import { requireAdmin } from '@/lib/session';
+import { closeDeposit, connectBot, removeBot, sendTest } from '@/lib/telegram';
 
 type Admin = { id: number; name: string };
 
@@ -89,6 +92,20 @@ export async function saveSettings(_: FormState, form: FormData) {
   );
 }
 
+export async function connectTelegram(_: FormState, form: FormData) {
+  // Vercel names the address that visitors use. Elsewhere it is the one this page was opened at.
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL ?? (await headers()).get('host');
+  return run((db, admin, now) => connectBot(db, admin, now, text(form, 'token'), `https://${host}`));
+}
+
+export async function disconnectTelegram() {
+  return run((db, admin, now) => removeBot(db, admin, now));
+}
+
+export async function testTelegram() {
+  return run((db) => sendTest(db));
+}
+
 export async function createAccount(_: FormState, form: FormData) {
   return run(async (db, admin, now) => {
     const name = text(form, 'name');
@@ -105,11 +122,19 @@ export async function changeBalance(_: FormState, form: FormData) {
 }
 
 export async function acceptPayment(_: FormState, form: FormData) {
-  return run((db, admin, now) => acceptDeposit(db, admin, now, id(form), money(form, 'amount'), text(form, 'reference')));
+  return run(async (db, admin, now) => {
+    const done = await acceptDeposit(db, admin, now, id(form), money(form, 'amount'), text(form, 'reference'));
+    after(() => closeDeposit(db, id(form), admin.name));
+    return done;
+  });
 }
 
 export async function refusePayment(_: FormState, form: FormData) {
-  return run((db, admin, now) => refuseDeposit(db, admin, now, id(form), text(form, 'reason').slice(0, 200)));
+  return run(async (db, admin, now) => {
+    const done = await refuseDeposit(db, admin, now, id(form), text(form, 'reason').slice(0, 200));
+    after(() => closeDeposit(db, id(form), admin.name));
+    return done;
+  });
 }
 
 export async function blockPlayer(_: FormState, form: FormData) {

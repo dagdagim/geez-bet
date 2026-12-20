@@ -29,7 +29,7 @@ export default async function PlayerPage({ params, searchParams }: Props) {
       <p><Link href="/admin/players">All accounts</Link></p>
       <h1>{player.name}</h1>
       <p className="muted">
-        {ROLE[player.role]}, joined {localTime(player.createdAt)}. Finished bets: {player.money.bets}, with{' '}
+        {ROLE[player.role]}, joined {localTime(player.createdAt)}. {player.phone && `Phone: ${player.phone}. `}Finished bets: {player.money.bets}, with{' '}
         {credits(staked)} staked and {credits(paid)} won back.
       </p>
       {player.blocked && <p className="notice bad">This account is blocked and can’t sign in.</p>}

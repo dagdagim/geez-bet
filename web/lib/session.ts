@@ -6,6 +6,8 @@ import { settleBets } from './betting.ts';
 import { getDb } from './db.ts';
 
 export const SESSION_COOKIE = 'greyhouse_session';
+/** Held between giving a phone number and typing in the code sent to it. */
+export const SIGN_UP_COOKIE = 'greyhouse_sign_up';
 
 export async function setSessionCookie(token: string) {
   (await cookies()).set(SESSION_COOKIE, token, {

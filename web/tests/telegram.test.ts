@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { createUser, getUser } from '../lib/accounts.ts';
+import { acceptDeposit, readLog, setBlocked, setRole } from '../lib/admin.ts';
+import { listDeposits, sendDeposit } from '../lib/deposits.ts';
+import { saveHouse } from '../lib/house.ts';
+import { closeDeposit, connectBot, connectLink, getBot, handleUpdate, removeBot, showDeposit } from '../lib/telegram.ts';
+import { emptyDatabase } from './helpers.ts';
+
+const NOW = 1_800_000_000_000;
+const TOKEN = '123456789:AAHaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
+const GROUP = { id: -100500, type: 'supergroup', title: 'Payments' };
+const BOSS = 777;
+
+/** A site with a bot and a group. `calls` is everything the bot told Telegram. */
+async function setup(t: TestContext) {
+  const db = await emptyDatabase();
+  await saveHouse(db, { telebirr: '0911000000' });
+  const id = (await createUser(db, 'Corner_Shop', 'correct horse', NOW))!;
+  const makeAdmin = async (name: string) => {
+    const admin = { id: (await createUser(db, name, 'correct horse', NOW))!, name };
+    await db.run("UPDATE users SET role = 'admin' WHERE id = $1", admin.id);
+    return admin;
+  };
+  const admin = await makeAdmin('Boss');
+  const calls: { method: string; body: any }[] = [];
+  let message_id = 100;
+  t.mock.method(globalThis, 'fetch', async (url: string, { body }: { body: string | FormData }) => {
+    const method = url.split('/').at(-1)!;
+    calls.push({ method, body: typeof body === 'string' ? JSON.parse(body) : Object.fromEntries(body) });
+    return Response.json({ ok: true, result: method === 'getMe' ? { username: 'grey_bot' } : { message_id: ++message_id } });
+  });
+  await connectBot(db, admin, NOW, TOKEN, 'https://example.com');
+  const bot = (await getBot(db))!;
+  const last = () => calls.at(-1)!;
+  const start = (link: string, from: number, chat: object) =>
+    handleUpdate(db, { message: { message_id: 1, from: { id: from }, chat, text: `/start@grey_bot ${link.split('=')[1]}` } }, NOW);
+  const tap = async (data: string, from = BOSS, chat = GROUP) => {
+    await handleUpdate(db, { callback_query: { id: '1', from: { id: from }, data, message: { message_id: 101, chat } } }, NOW);
+    return calls.filter((c) => c.method === 'answerCallbackQuery').at(-1)!.body.text;
+  };
+  const reply = (question: string, text: string, from = BOSS, asker = 123456789) =>
+    handleUpdate(db, { message: { message_id: 2, from: { id: from }, chat: GROUP, text, reply_to_message: { from: { id: asker }, text: question } } }, NOW);
+  const send = (change = {}) =>
+    sendDeposit(db, id, { method: 'telebirr', amount: 50_000, reference: 'CJK5ABC123', screenshot: null, ...change }, NOW);
+  const show = async (change = {}) => {
+    const payment = await send(change);
+    await showDeposit(db, payment);
+    return payment;
+  };
+  const read = async (payment: number) => (await listDeposits(db, { id: payment }, 1))[0];
+  return { db, id, admin, makeAdmin, calls, last, bot, start, tap, reply, send, show, read, balance: async () => (await getUser(db, id))!.balance };
+}
+
+async function connected(t: TestContext) {
+  const site = await setup(t);
+  await site.start(connectLink(site.bot, site.admin.id, true, NOW), BOSS, GROUP);
+  return site;
+}
+
+test('a link connects one group and one admin, once, and only while it is new', async (t) => {
+  const { db, admin, bot, calls, last, start, send } = await setup(t);
+  const hook = calls.find((c) => c.method === 'setWebhook')!.body;
+  assert.deepEqual([hook.url, hook.secret_token], ['https://example.com/telegram', bot.secret]);
+  const waiting = await send();
+  await showDeposit(db, waiting); // there is no group yet
+  assert.equal(last().method, 'setWebhook');
+
+  const link = connectLink(bot, admin.id, true, NOW);
+  assert.ok(link.split('=')[1].length <= 64);
+  await start(link.replace(`g-${admin.id}`, 'g-1'), 666, GROUP);
+  assert.match(last().body.text, /too old/);
+  await start(connectLink(bot, admin.id, true, NOW - 16 * 60_000), 666, GROUP);
+  assert.match(last().body.text, /too old/);
+  assert.equal((await getBot(db))!.group, null);
+
+  await start(link, BOSS, GROUP);
+  assert.equal((await getBot(db))!.group, GROUP.id);
+  assert.equal(last().method, 'sendMessage'); // the payment that was waiting
+  assert.match(last().body.text, new RegExp(`^Payment ${waiting} from Corner_Shop\nTelebirr: 500.00 birr, for 1,000.00 credits\nTransaction ID: CJK5ABC123`));
+  // Someone in the group reads the link and tries it too.
+  await start(link, 666, GROUP);
+  assert.match(last().body.text, /has been used/);
+  await start(link, 666, { id: -666, type: 'group', title: 'Mine' });
+  assert.equal((await getBot(db))!.group, GROUP.id);
+});
+
+test('two taps turn a payment into credits, once', async (t) => {
+  const { db, show, tap, last, balance, read, calls } = await connected(t);
+  const payment = await show();
+  assert.equal(last().body.reply_markup.inline_keyboard[0][0].callback_data, `sure:${payment}`);
+  assert.equal(await tap(`sure:${payment}`), undefined);
+  assert.equal(await balance(), 0);
+  await tap(`back:${payment}`);
+  assert.equal(await balance(), 0);
+  assert.equal(await tap(`yes:${payment}`), undefined);
+  assert.equal(await balance(), 100_000);
+  const edit = calls.filter((c) => c.method === 'editMessageText').at(-1)!.body;
+  assert.match(edit.text, /ACCEPTED by Boss\. Added 1,000\.00 credits\./);
+  assert.equal(edit.reply_markup, undefined); // which takes the buttons away
+  for (const data of [`yes:${payment}`, `for:${payment}:0`]) assert.match(await tap(data), /already been accepted/);
+  assert.equal(await balance(), 100_000);
+  assert.equal((await read(payment)).status, 'ACCEPTED');
+  assert.match((await readLog(db, 1))[0].action, /Accepted Telebirr payment/);
+});
+
+test('only connected admins in the connected group can decide', async (t) => {
+  const { db, admin, makeAdmin, bot, start, show, tap, reply, balance, read, last } = await connected(t);
+  const payment = await show();
+  assert.match(await tap(`yes:${payment}`, 666), /Only admins/);
+  assert.match(await tap(`yes:${payment}`, BOSS, { ...GROUP, id: -666 }), /not connected/);
+  await reply(`Payment ${payment}. Reply to this message with the birr that arrived, such as 450.`, '9000', 666);
+  assert.match(last().body.text, /Only admins/);
+  await reply(`Payment ${payment}. Reply to this message with the birr that arrived, such as 450.`, '9000', BOSS, 666); // not the bot's question
+  assert.equal(await balance(), 0);
+
+  const second = await makeAdmin('Helper');
+  await start(connectLink(bot, second.id, false, NOW), 888, { id: 888, type: 'private' });
+  assert.match(last().body.text, /Connected to the GreyHouse admin Helper/);
+  await setRole(db, admin, NOW, second.id, 'player');
+  assert.match(await tap(`yes:${payment}`, 888), /Only admins/);
+  await setRole(db, admin, NOW, second.id, 'admin');
+  await setBlocked(db, admin, NOW, second.id, true);
+  assert.match(await tap(`yes:${payment}`, 888), /Only admins/);
+  await setBlocked(db, admin, NOW, second.id, false);
+  await tap(`for:${payment}:0`, 888);
+  const refused = await read(payment);
+  assert.deepEqual([refused.status, refused.note], ['REFUSED', 'The money has not arrived']);
+  assert.equal(await balance(), 0);
+});
+
+test('a screenshot without an ID, another amount and a written reason are typed as replies', async (t) => {
+  const { show, tap, reply, last, calls, balance, read } = await connected(t);
+  const question = () => calls.filter((c) => c.body.reply_markup?.force_reply).at(-1)!.body.text;
+  const picture = await show({ reference: '', screenshot: PNG });
+  assert.equal(last().method, 'sendPhoto');
+  assert.match(last().body.caption, /not given, see the screenshot/);
+  assert.match(await tap(`yes:${picture}`), /Enter the transaction ID/); // a made-up tap
+  await tap(`id:${picture}`);
+  await reply(question(), 'no idea');
+  assert.match(last().body.text, /Enter the transaction ID/);
+  await reply(question(), 'ft25001abcde 12345678');
+  assert.equal((await read(picture)).reference, 'FT25001ABCDE');
+  assert.equal(await balance(), 100_000);
+  assert.ok(calls.some((c) => c.method === 'editMessageCaption' && /ACCEPTED by Boss/.test(c.body.caption)));
+
+  const less = await show();
+  await tap(`sum:${less}`);
+  await reply(question(), 'half');
+  assert.match(last().body.text, /Enter the birr/);
+  await reply(question(), '1,250.50');
+  assert.equal(await balance(), 100_000 + 250_100);
+
+  const both = await show({ reference: '', screenshot: PNG });
+  await tap(`sum:${both}`);
+  await reply(question(), '450');
+  assert.match(last().body.text, /Enter the transaction ID/);
+  await reply(question(), 'CJK5ABC123 450');
+  assert.match(last().body.text, /already given/);
+  await tap(`why:${both}`);
+  await reply(question(), 'Please call me');
+  assert.deepEqual([(await read(both)).status, (await read(both)).note], ['REFUSED', 'Please call me']);
+});
+
+test('the site and the group agree, and Telegram’s troubles don’t stop a payment', async (t) => {
+  const { db, admin, show, send, last, bot } = await connected(t);
+  const payment = await show();
+  await acceptDeposit(db, admin, NOW, payment, 50_000, 'CJK5ABC123');
+  await closeDeposit(db, payment, 'Boss');
+  assert.equal(last().method, 'editMessageText');
+  assert.equal(last().body.message_id, (await db.get('SELECT telegram_message AS id FROM deposits WHERE id = $1', payment))!.id);
+
+  await handleUpdate(db, { message: { message_id: 3, chat: GROUP, migrate_to_chat_id: -100900 } }, NOW);
+  assert.equal((await getBot(db))!.group, -100900);
+
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline'); });
+  await showDeposit(db, await send({ reference: 'CJK5ABC999' }));
+  await assert.rejects(() => connectBot(db, admin, NOW, bot.token, 'https://example.com'), /Could not reach Telegram/);
+  await removeBot(db, admin, NOW);
+  assert.equal(await getBot(db), null);
+  await handleUpdate(db, {}, NOW);
+});

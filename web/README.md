@@ -41,7 +41,13 @@ npm run build && npm start
 is shown once. Add `--new-password` if an admin has forgotten theirs. Admins can't sell tickets.
 
 Admins add players on the Accounts page, and can give or take credits there. New accounts start with nothing, unless
-Settings says otherwise. Taking cash bets needs a gambling licence in most countries.
+Settings says otherwise. Anyone can also join by themselves, until that is switched off there.
+
+With `SMSHUB_KEY` set, joining takes a phone number and a code sent to it by SMS. Signing in later takes only the
+username and password. **SMS Hub's rules forbid betting sites, codes included, and they switch off accounts for it.** Set
+the key only once they have agreed in writing, or change `lib/sms.ts` to a company that does.
+
+Taking cash bets needs a gambling licence in most countries.
 
 Nobody can pick a winner or see one early, admins included. The draw is fixed before betting opens and its fingerprint
 is shown to players, so the result can be checked afterwards.
@@ -55,6 +61,18 @@ is shown to players, so the result can be checked afterwards.
 
 One birr buys 2 credits: `CREDITS_PER_BIRR` in `lib/deposits.ts`. On tickets a credit is one birr of cash, so
 the difference is what a player earns. Credits can't be turned back into money.
+
+### In a Telegram group
+
+Payments can also be decided in a Telegram group. This needs the site to be online, as Telegram has to reach it.
+
+1. Send `/newbot` to [@BotFather](https://t.me/BotFather) and paste the token it gives you on the Settings page.
+2. Make a group, press "Pick the group in Telegram" on the Settings page, and pick it.
+3. Every other admin who should decide opens Settings and presses "Connect my Telegram".
+
+Each payment shows up there with its screenshot and buttons. Accepting takes two taps. For a screenshot without a
+transaction ID the bot asks for it, and the admin replies to that message. Others in the group can read but not decide.
+The bot's token is kept in the database.
 
 Each transaction ID gives credits once. The site does not talk to Telebirr or CBE, so looking for the money is up to
 the admin: screenshots can be faked.
@@ -82,6 +100,7 @@ A ticket's number is random. It can be paid only once, and only by the player wh
 | --- | --- | --- |
 | `DATABASE_URL` | None | The PostgreSQL database, with accounts, bets, screenshots and the race secret. |
 | `TIME_ZONE` | The server's own | Time zone for tickets, daily totals and the admin pages, such as `Africa/Addis_Ababa`. |
+| `SMSHUB_KEY` | None | Key for SMS codes when joining. Without it, joining takes no phone number. See Accounts. |
 | `CAMERA_PORT` | `3443` | Port of the HTTPS address that `npm run phone` opens. |
 | `RACE_SECRET` | Made on first run | Decides every race. Anyone who has it can work out future results. |
 
@@ -111,6 +130,8 @@ Vercel's free plan is for personal, non-commercial sites only.
 - `scripts/phone.ts`, `lib/certificate.ts`: the site over HTTPS for a phone on the same Wi-Fi
 - `lib/tickets.ts`, `lib/barcode.ts`: selling, checking and paying tickets
 - `lib/deposits.ts`: payments that players send, for an admin to check
+- `lib/telegram.ts`, `app/telegram`: payments in a Telegram group
+- `lib/sign-up.ts`, `lib/sms.ts`: joining with a code sent by SMS
 - `lib/admin.ts`: everything the admin pages read and change
 - `lib/dogs.ts`: the dogs a new database starts with
 - `lib/race-plan.ts`: where each dog is at every moment
