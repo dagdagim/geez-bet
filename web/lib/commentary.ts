@@ -9,6 +9,12 @@ export type Line = { at: number; seconds: number; key: string; name: string | nu
 
 const PAUSE = 0.14;
 
+/** What the commentator calls a dog: its name if that has been recorded, or else its trap. */
+export function voiceOf(runner: { trap: number; name: string }, clips: Clips) {
+  if (Object.hasOwn(clips.dogs, runner.name)) return runner.name;
+  return `Trap ${['One', 'Two', 'Three', 'Four', 'Five', 'Six'][runner.trap - 1]}`;
+}
+
 export function callRace(race: RacePlan, names: Map<number, string>, clips: Clips): Line[] {
   const lines: Line[] = [];
   const spanOf = (key: string, trap: number | null) =>

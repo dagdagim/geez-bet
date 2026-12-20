@@ -5,7 +5,8 @@ import { BetList } from '@/components/BetList';
 import { listBets } from '@/lib/betting';
 import { getDb } from '@/lib/db';
 import { credits, raceTime } from '@/lib/format';
-import { raceNumber, scheduleOf } from '@/lib/racing';
+import { raceNumber } from '@/lib/racing';
+import { scheduleOf } from '@/lib/schedule';
 import { currentUser } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'My bets' };
@@ -13,7 +14,8 @@ export const metadata: Metadata = { title: 'My bets' };
 export default async function BetsPage() {
   const user = await currentUser();
   if (!user) redirect('/login');
-  const bets = listBets(getDb(), user.id);
+  const db = getDb();
+  const bets = listBets(db, user.id);
   const done = bets.filter((b) => b.status !== 'OPEN');
   const net = done.reduce((sum, b) => sum + b.paid - b.stake, 0);
 
@@ -34,7 +36,7 @@ export default async function BetsPage() {
           <BetList
             bets={bets}
             raceLabel={(bet) => {
-              const label = `Race ${raceNumber(bet.raceId)}, ${raceTime(scheduleOf(bet.raceId).startsAt)}`;
+              const label = `Race ${raceNumber(bet.raceId)}, ${raceTime(scheduleOf(db, bet.raceId).startsAt)}`;
               return bet.status === 'OPEN' ? label : <Link href={`/results/${bet.raceId}`}>{label}</Link>;
             }}
           />

@@ -23,6 +23,10 @@ const NOSE = 126;
 
 // The picture is planned 520 pixels high and scaled to fit.
 const HEIGHT = 520;
+/** Screens wider or narrower than this, for that height, show less or more above and below. */
+const WIDEST = 1040;
+const NARROWEST = 560;
+const MOST_PIXELS = 2_600_000;
 const HORIZON = 0.35;
 const FOCAL = 1452;
 const CAMERA_HEIGHT = 1.63;
@@ -34,6 +38,8 @@ const TRAP_VIEW = TRAP_FRONT + 1.9 * METRE; // where the traps were photographed
 const CUT = -2.6; // seconds before the off when the picture changes from the traps to the trackside camera
 const GATES_OPEN = 0.14; // seconds
 const HARE_LEAD = 3 * METRE;
+/** Moments drawn out of sight beforehand: the traps opening, the dogs coming out, and in full flight. */
+const REHEARSAL = [0.1, 0.25, 0.6, 1.5, 4];
 const AFTER = 5.4; // seconds shown after the last dog is home
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -46,20 +52,48 @@ const smooth = (v: number, from: number, to: number) => {
 
 // ------------------------------------------------------------------ images
 
-const cache = new Map<string, HTMLImageElement>();
+const SCENERY = [
+  'start', 'stadium', 'infield', 'sand', 'grass', 'rail', 'rail-moving', 'traps', 'lure', 'post', 'shadow',
+];
+const DOGS = [1, 2, 3, 4, 5, 6].map((trap) => `dog-${trap}`);
 
-function image(name: string, ready: () => void) {
-  let img = cache.get(name);
-  if (!img) {
-    img = new Image();
-    img.src = `/race/${name}.webp`;
-    cache.set(name, img);
+// Kept unpacked between races. An ordinary image is only unpacked when it is first drawn, which would stop the
+// picture just as the dogs come out.
+const pictures = new Map<string, ImageBitmap>();
+const loading = new Map<string, Promise<void>>();
+
+/** Fetches and unpacks a picture. Asked for again, it is the same one, unless it failed. */
+function load(name: string) {
+  let job = loading.get(name);
+  if (!job) {
+    job = fetch(`/race/${name}.webp`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`${name}: ${response.status}`);
+        return response.blob();
+      })
+      .then((blob) => createImageBitmap(blob))
+      .then((picture) => void pictures.set(name, picture));
+    loading.set(name, job);
+    job.catch(() => loading.delete(name));
   }
-  if (!img.complete) img.addEventListener('load', ready, { once: true });
-  return img;
+  return job;
 }
 
-const loaded = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0;
+// Setting up the ground takes a moment too, so one is made while there is time and kept for every race.
+let ground: Ground | null | undefined;
+
+function getGround() {
+  if (ground?.lost()) ground = undefined;
+  const sand = pictures.get('sand'), grass = pictures.get('grass');
+  if (ground === undefined && sand && grass) ground = createGround({ sand, grass });
+  return ground;
+}
+
+/** Gets every picture ready ahead of the race, so that it starts without a wait. */
+export function preloadPictures() {
+  for (const name of [...SCENERY, ...DOGS]) load(name).catch(() => {}); // asked for again at the race
+  Promise.all([load('sand'), load('grass')]).then(getGround, () => {});
+}
 
 // ------------------------------------------------------------------ view
 
@@ -77,7 +111,8 @@ export function createRaceView(
     onTime: (clock: number) => void;
   },
 ): RaceView {
-  const ctx = canvas.getContext('2d')!;
+  const screen = canvas.getContext('2d')!;
+  let ctx = screen;
   const traps = [...options.traps].sort((a, b) => a - b);
   let race: RacePlan | null = null;
   let frame = 0;
@@ -87,25 +122,23 @@ export function createRaceView(
   let lastNow = 0;
   let userZoom = 1;
   let wantedUserZoom = 1;
-  let ground: Ground | null | undefined;
+  // Pictures the graphics card has not had yet.
+  const unseen = [...SCENERY, ...traps.map((trap) => `dog-${trap}`)].filter((name) => name !== 'start');
+  const rehearsal = options.still ? [] : [...REHEARSAL];
 
   const redraw = () => {
     if (!frame && !gone) frame = requestAnimationFrame(render);
   };
-  const pictures = Object.fromEntries(
-    ['start', 'stadium', 'infield', 'sand', 'grass', 'rail', 'rail-moving', 'traps', 'lure', 'post', 'shadow'].map(
-      (name) => [name, image(name, redraw)],
-    ),
-  );
-  const sprites = new Map(traps.map((trap) => [trap, image(`dog-${trap}`, redraw)]));
+  for (const name of [...SCENERY, ...DOGS]) load(name).then(redraw, () => {});
   const dust = makeDust();
 
   function render(now: number) {
     frame = 0;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!w || !h) return redraw(); // not on screen, or just taken off the page
+    // Sharp, but never more pixels than a slow device can fill at full screen.
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MOST_PIXELS / (w * h)));
     if (canvas.width !== Math.round(w * ratio)) canvas.width = Math.round(w * ratio);
     if (canvas.height !== Math.round(h * ratio)) canvas.height = Math.round(h * ratio);
     ctx.imageSmoothingQuality = 'high';
@@ -118,6 +151,7 @@ export function createRaceView(
 
     if (t < CUT || (!race && t > 4)) {
       drawStart(w, h, ratio, t);
+      warmUp(w, h, ratio);
       if (t > -10 || easing) redraw();
       else if (Number.isFinite(t)) wakeAt(-10 - t);
     } else {
@@ -131,6 +165,42 @@ export function createRaceView(
     options.onTime(t);
   }
 
+  /**
+   * Gets the graphics card ready while the dogs are still in the traps, a little in each frame. First the race
+   * pictures, one at a time, then a rehearsal. Both are drawn over the waiting picture, too faint to see.
+   */
+  function warmUp(w: number, h: number, ratio: number) {
+    if (unseen.length === 0) return rehearse(w, h, ratio);
+    const at = unseen.findIndex((name) => pictures.has(name));
+    if (at === -1) return;
+    const [name] = unseen.splice(at, 1);
+    const img = pictures.get(name)!;
+    ctx.globalAlpha = 0.004;
+    ctx.drawImage(img, 0, 0, w, h);
+    ctx.globalAlpha = 1;
+    redraw();
+  }
+
+  /** Draws a moment of a made-up race out of sight. Anything drawn for the first time can hold the picture up. */
+  function rehearse(w: number, h: number, ratio: number) {
+    const t = rehearsal.shift();
+    if (t === undefined) return;
+    const real = race;
+    const hidden = document.createElement('canvas');
+    hidden.width = canvas.width;
+    hidden.height = canvas.height;
+    ctx = hidden.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    race = planRace({ order: traps, times: traps.map((_, i) => 30 + i * 0.1) }, options.seconds);
+    drawRace(w, h, ratio, t);
+    race = real;
+    ctx = screen;
+    ctx.globalAlpha = 0.004;
+    ctx.drawImage(hidden, 0, 0, w, h);
+    ctx.globalAlpha = 1;
+    redraw();
+  }
+
   function wakeAt(seconds: number) {
     clearTimeout(timer);
     timer = setTimeout(redraw, seconds * 1000);
@@ -138,15 +208,15 @@ export function createRaceView(
 
   /** The traps before the race, with a slow push in as the off gets near. */
   function drawStart(w: number, h: number, ratio: number, t: number) {
-    const img = pictures.start;
+    const img = pictures.get('start');
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = '#0d1526';
     ctx.fillRect(0, 0, w, h);
-    if (!loaded(img)) return;
+    if (!img) return;
     const push = lerp(1, 1.24, smooth(t, -10, CUT + 1)) * userZoom;
-    const size = Math.max(w / img.naturalWidth, h / img.naturalHeight) * push;
+    const size = Math.max(w / img.width, h / img.height) * push;
     const x = 0.40, y = 0.66; // towards the numbers on the gates
-    const wide = img.naturalWidth * size, high = img.naturalHeight * size;
+    const wide = img.width * size, high = img.height * size;
     ctx.drawImage(img, clamp(w * 0.46 - wide * x, w - wide, 0), clamp(h * 0.6 - high * y, h - high, 0), wide, high);
   }
 
@@ -188,8 +258,10 @@ export function createRaceView(
   }
 
   function drawRace(w: number, h: number, ratio: number, t: number) {
-    const s = h / HEIGHT;
-    const horizon = h * HORIZON;
+    const s = clamp(h / HEIGHT, w / WIDEST, w / NARROWEST);
+    const spare = h - HEIGHT * s;
+    const top = spare * (spare > 0 ? 0.6 : 0.45); // of the planned picture
+    const horizon = top + HEIGHT * s * HORIZON;
     const scale = (metres: number) => (FOCAL * s) / (metres * METRE); // pixels per dog unit
     const floor = (metres: number) => horizon + CAMERA_HEIGHT * METRE * scale(metres);
     const field = traps.map((trap) => ({ trap, d: race ? distance(race, trap, t) : 0 }));
@@ -201,7 +273,7 @@ export function createRaceView(
     const speed = Math.abs(camera - shotAt(t - 1 / 60, w, scale(PACK)).camera) * 60;
     const blur = Math.min(speed, SPEED * 1.2) / 80; // an eightieth of a second per picture
     const anchorX = w * anchorAt(opening);
-    const anchorY = h * lerp(0.8, 0.74, opening);
+    const anchorY = top + HEIGHT * s * lerp(0.8, 0.74, opening);
     const X = (d: number, metres: number) => w / 2 + (d - camera) * scale(metres);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = '#0b1020';
@@ -209,10 +281,7 @@ export function createRaceView(
     const lens = () => ctx.setTransform(ratio * z, 0, 0, ratio * z, ratio * anchorX * (1 - z), ratio * anchorY * (1 - z));
 
     // ---- ground, then the far side of the stadium and the infield standing on it
-    if (ground === undefined && loaded(pictures.sand) && loaded(pictures.grass)) {
-      ground = createGround({ sand: pictures.sand, grass: pictures.grass });
-    }
-    const floorPicture = ground?.draw({
+    const floorPicture = getGround()?.draw({
       width: canvas.width, height: canvas.height, zoom: z,
       anchorX: anchorX * ratio, anchorY: anchorY * ratio, horizon: horizon * ratio,
       focal: FOCAL * s * ratio, cameraHeight: CAMERA_HEIGHT * METRE, cameraX: camera, blur,
@@ -229,12 +298,13 @@ export function createRaceView(
       ctx.fillStyle = '#8a6d4f';
       ctx.fillRect(0, floor(RAIL), w, h);
     }
-    const strip = (img: HTMLImageElement, metres: number, span: number, bottom: number, crop = 1, start = 0) => {
-      if (!loaded(img)) return;
+    const strip = (name: string, metres: number, span: number, bottom: number, crop = 1, start = 0) => {
+      const img = pictures.get(name);
+      if (!img) return;
       const m = scale(metres) * METRE;
-      const perMetre = img.naturalWidth / span;
-      const high = img.naturalHeight * crop;
-      const y = floor(metres) - (bottom + img.naturalHeight / perMetre) * m;
+      const perMetre = img.width / span;
+      const high = img.height * crop;
+      const y = floor(metres) - (bottom + img.height / perMetre) * m;
       const wide = span * m;
       // Only the part on screen: the window in unzoomed pixels.
       const from = anchorX - anchorX / z, to = anchorX + (w - anchorX) / z;
@@ -244,43 +314,44 @@ export function createRaceView(
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       for (let x = from - mod(from - X(start * METRE, metres), wide); x < to; x += wide) {
         ctx.drawImage(
-          img, 0, 0, img.naturalWidth, high,
+          img, 0, 0, img.width, high,
           pixel(x), top, pixel(x + wide) - pixel(x), (high / perMetre) * m * z * ratio,
         );
       }
       lens();
     };
-    strip(pictures.stadium, 84, 120, -0.4, 0.963);
-    strip(pictures.infield, 35, 80, -0.2, 1, 32);
+    strip('stadium', 84, 120, -0.4, 0.963);
+    strip('infield', 35, 80, -0.2, 1, 32);
 
     // ---- the rail, the hare running along it, and the winning post
     const moving = clamp(speed / 1500, 0, 1);
-    if (moving < 1) strip(pictures.rail, RAIL, 4, -0.015);
+    if (moving < 1) strip('rail', RAIL, 4, -0.015);
     ctx.globalAlpha = moving;
-    if (moving > 0) strip(pictures['rail-moving'], RAIL, 4, -0.015);
+    if (moving > 0) strip('rail-moving', RAIL, 4, -0.015);
     ctx.globalAlpha = 1;
-    const thing = (img: HTMLImageElement, d: number, metres: number, wide: number, middle: number, bottom: number) => {
-      if (!loaded(img)) return;
+    const thing = (name: string, d: number, metres: number, wide: number, middle: number, bottom: number) => {
+      const img = pictures.get(name);
+      if (!img) return;
       const m = scale(metres) * METRE;
-      const high = (wide * img.naturalHeight) / img.naturalWidth;
+      const high = (wide * img.height) / img.width;
       ctx.drawImage(img, X(d, metres) + (middle - wide / 2) * m, floor(metres) - (bottom + high) * m, wide * m, high * m);
     };
-    if (Number.isFinite(finish)) thing(pictures.post, finish, RAIL + 0.3, 1.4, 0, -0.05);
+    if (Number.isFinite(finish)) thing('post', finish, RAIL + 0.3, 1.4, 0, -0.05);
     // It sweeps past the traps just before they open, then stays a few metres ahead of the leader.
     const hare = t < 0.7 ? (t + 0.55) * SPEED * 1.05 : Infinity;
-    thing(pictures.lure, Math.min(hare, lead + HARE_LEAD + (race ? Math.sin(t * 0.9) * 60 : 0)), RAIL - 0.14, 1.2, -0.18, 0);
+    thing('lure', Math.min(hare, lead + HARE_LEAD + (race ? Math.sin(t * 0.9) * 60 : 0)), RAIL - 0.14, 1.2, -0.18, 0);
 
     // ---- starting traps
-    const gates = pictures.traps;
+    const gates = pictures.get('traps');
     const shift = (TRAP_VIEW - camera) * scale(PACK);
     const trapsInView = shift > -w;
-    if (trapsInView && loaded(gates)) {
-      const high = gates.naturalHeight / 5;
+    if (trapsInView && gates) {
+      const high = gates.height / 5;
       const open = race ? Math.round(clamp((t + 0.06) / (GATES_OPEN + 0.06), 0, 1) * 4) : 0;
       // This picture covers x 0-56% and y 14-98% of a 1040 x 520 frame.
       ctx.drawImage(
-        gates, 0, open * high, gates.naturalWidth, high,
-        w / 2 + shift - 520 * s, 72.8 * s, 1040 * 0.56 * s, HEIGHT * 0.84 * s,
+        gates, 0, open * high, gates.width, high,
+        w / 2 + shift - 520 * s, top + 72.8 * s, 1040 * 0.56 * s, HEIGHT * 0.84 * s,
       );
     }
 
@@ -299,7 +370,7 @@ export function createRaceView(
         }
         const plan = race.plans.get(trap)!;
         const phase = mod((d / (STRIDE * lerp(0.94, 1.06, noise(trap)))) * plan.cadence + plan.phase, 1);
-        drawDog(sprites.get(trap)!, x, floor(metres), k * lerp(0.97, 1.04, noise(trap + 8)), Math.floor(phase * FRAMES));
+        drawDog(trap, x, floor(metres), k * lerp(0.97, 1.04, noise(trap + 8)), Math.floor(phase * FRAMES));
         if (d > 60) drawDust(x, floor(metres), k, d, trap);
         ctx.restore();
       }
@@ -308,7 +379,7 @@ export function createRaceView(
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     drawLens(w, h);
 
-    if (race && t > 0.25) {
+    if (race && t > 0.25 && ctx === screen) {
       const order = orderAt(race, t);
       if (order.join() !== shown) {
         shown = order.join();
@@ -317,10 +388,11 @@ export function createRaceView(
     }
   }
 
-  function drawDog(img: HTMLImageElement, x: number, y: number, k: number, n: number) {
+  function drawDog(trap: number, x: number, y: number, k: number, n: number) {
     const u = UNIT * k;
-    const { shadow } = pictures;
-    if (loaded(shadow)) {
+    const shadow = pictures.get('shadow');
+    const img = pictures.get(`dog-${trap}`);
+    if (shadow) {
       // One soft shadow straight below and a longer one away from the lights.
       for (const [alpha, dx, stretch] of [[0.7, 0, 1], [0.28, -34, 1.9]]) {
         ctx.globalAlpha = alpha;
@@ -332,7 +404,7 @@ export function createRaceView(
       }
       ctx.globalAlpha = 1;
     }
-    if (loaded(img)) {
+    if (img) {
       ctx.drawImage(
         img, (n % COLUMNS) * CELL.width, Math.floor(n / COLUMNS) * CELL.height, CELL.width, CELL.height,
         x - CELL.middle * u, y - CELL.ground * u, CELL.width * u, CELL.height * u,
@@ -370,7 +442,7 @@ export function createRaceView(
 
   /** A little darker at the edges, as a camera lens gives. */
   function drawLens(w: number, h: number) {
-    const edge = ctx.createRadialGradient(w / 2, h * 0.58, h * 0.5, w / 2, h * 0.58, w * 0.72);
+    const edge = ctx.createRadialGradient(w / 2, h * 0.58, h * 0.5, w / 2, h * 0.58, Math.max(w * 0.72, h * 0.75));
     edge.addColorStop(0, 'rgba(4,6,14,0)');
     edge.addColorStop(1, 'rgba(4,6,14,0.42)');
     ctx.fillStyle = edge;
@@ -394,7 +466,6 @@ export function createRaceView(
       gone = true;
       cancelAnimationFrame(frame);
       clearTimeout(timer);
-      ground?.destroy();
       window.removeEventListener('resize', redraw);
       document.removeEventListener('visibilitychange', redraw);
     },

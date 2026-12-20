@@ -3,10 +3,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Replay } from '@/components/Replay';
 import { Trap } from '@/components/Trap';
-import { getRace } from '@/lib/betting';
+import { getRace, isVoid } from '@/lib/betting';
 import { getDb } from '@/lib/db';
 import { CONDITION, decimal, raceTime } from '@/lib/format';
-import { RACE_SECONDS, raceNumber, scheduleOf } from '@/lib/racing';
+import { RACE_SECONDS, raceNumber } from '@/lib/racing';
+import { scheduleOf } from '@/lib/schedule';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -20,14 +21,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ResultPage({ params }: Props) {
   const { id } = await params;
   // Races that have not finished are treated as missing, so results can't be read early.
-  if (!isRaceId(id) || scheduleOf(Number(id)).settlesAt > Date.now()) notFound();
-  const race = getRace(getDb(), Number(id));
+  const db = getDb();
+  if (!isRaceId(id) || scheduleOf(db, Number(id)).settlesAt > Date.now()) notFound();
+  const race = getRace(db, Number(id));
 
   return (
     <div className="page">
       <p><Link href="/results">All results</Link></p>
       <h1>Race {raceNumber(race.id)}</h1>
-      <p className="muted">{raceTime(scheduleOf(race.id).startsAt)}. Track: {CONDITION[race.condition]}</p>
+      <p className="muted">{raceTime(scheduleOf(db, race.id).startsAt)}. Track: {CONDITION[race.condition]}</p>
+      {isVoid(db, race.id) && <p className="notice bad">This race was made void and all stakes were returned.</p>}
       <Replay
         raceId={race.id} seconds={RACE_SECONDS} result={race.result}
         runners={race.runners.map(({ trap, name }) => ({ trap, name }))}

@@ -4,13 +4,13 @@ import Link from 'next/link';
 import { useActionState } from 'react';
 import { login, register, type FormState } from '@/app/actions';
 
-export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
+export function AuthForm({ mode, credits }: { mode: 'login' | 'register'; credits?: string }) {
   const joining = mode === 'register';
   const [state, action, pending] = useActionState<FormState, FormData>(joining ? register : login, {});
   return (
     <section className="panel auth">
       <h1>{joining ? 'Create an account' : 'Sign in'}</h1>
-      {joining && <p className="muted">You start with 1,000 play credits.</p>}
+      {joining && credits && <p className="muted">You start with {credits} credits.</p>}
       <form action={action}>
         <label htmlFor="name">Username</label>
         <input id="name" name="name" autoComplete="username" required maxLength={20} defaultValue={state.name} />

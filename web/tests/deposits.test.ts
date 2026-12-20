@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createUser, getUser } from '../lib/accounts.ts';
+import { acceptDeposit, AdminError, readLog, refuseDeposit } from '../lib/admin.ts';
+import { openDatabase } from '../lib/db.ts';
+import {
+  countWaiting, DepositError, imageType, listDeposits, MAX_SCREENSHOT, readReference, readScreenshot, sendDeposit,
+} from '../lib/deposits.ts';
+import { saveHouse } from '../lib/house.ts';
+
+const NOW = 1_800_000_000_000;
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
+
+async function setup() {
+  const db = openDatabase(':memory:');
+  saveHouse(db, { telebirr: '0911000000', cbe: '1000200030004' });
+  const id = (await createUser(db, 'Corner_Shop', 'correct horse', NOW))!;
+  const other = (await createUser(db, 'Other_Shop', 'correct horse', NOW))!;
+  const admin = { id: (await createUser(db, 'Boss', 'correct horse', NOW))!, name: 'Boss' };
+  const send = (change = {}, who = id) => {
+    sendDeposit(db, who, { method: 'telebirr', amount: 50_000, reference: 'CJK5ABC123', screenshot: null, ...change }, NOW);
+    return listDeposits(db, {}, 1)[0].id;
+  };
+  return { db, id, other, admin, send, balance: (who = id) => getUser(db, who)!.balance };
+}
+
+test('a payment becomes credits only when an admin accepts it, and only once', async () => {
+  const { db, admin, send, balance } = await setup();
+  assert.equal(balance(), 0);
+  const payment = send({ reference: ' cjk5 abc123 ' });
+  assert.equal(balance(), 0);
+  assert.equal(countWaiting(db), 1);
+  acceptDeposit(db, admin, NOW, payment, 50_000, 'CJK5ABC123');
+  assert.equal(balance(), 100_000);
+  assert.equal(countWaiting(db), 0);
+  assert.throws(() => acceptDeposit(db, admin, NOW, payment, 50_000, 'CJK5ABC123'), /already been accepted/);
+  assert.throws(() => refuseDeposit(db, admin, NOW, payment, 'late'), AdminError);
+  assert.equal(balance(), 100_000);
+  assert.match(readLog(db, 1)[0].action, /Accepted Telebirr payment CJK5ABC123 from Corner_Shop\. 500\.00 birr arrived, added 1,000\.00 credits/);
+});
+
+test('the same payment can not be used twice, by anyone', async () => {
+  const { db, id, other, admin, send, balance } = await setup();
+  const first = send();
+  assert.throws(() => send(), /already sent/);
+  // Two players claim one payment. The admin is told, and can accept only one of them.
+  const second = send({}, other);
+  assert.deepEqual(listDeposits(db, { waiting: true }, 9).map((d) => d.sameAs), ['Other_Shop', 'Corner_Shop']);
+  const pictureOnly = send({ reference: '', screenshot: PNG }, other);
+  acceptDeposit(db, admin, NOW, first, 50_000, 'CJK5ABC123');
+  for (const [payment, typed] of [[second, 'CJK5ABC123'], [pictureOnly, 'cjk5abc123']] as const) {
+    assert.throws(() => acceptDeposit(db, admin, NOW, payment, 50_000, typed), /already given/);
+  }
+  refuseDeposit(db, admin, NOW, second, 'Not yours');
+  assert.throws(() => send({}, other), /already been used/);
+  assert.equal(balance(other), 0);
+  assert.equal(balance(id), 100_000);
+  // Even past the checks, the database says no.
+  assert.throws(() => db.prepare("UPDATE deposits SET status = 'ACCEPTED' WHERE id = ?").run(second), /UNIQUE/);
+});
+
+test('a refused payment gives nothing, says why, and can be sent again', async () => {
+  const { db, id, admin, send, balance } = await setup();
+  const payment = send();
+  assert.throws(() => refuseDeposit(db, admin, NOW, payment, ''), AdminError);
+  refuseDeposit(db, admin, NOW, payment, 'The money has not arrived');
+  assert.equal(balance(), 0);
+  const [seen] = listDeposits(db, { userId: id }, 9);
+  assert.deepEqual([seen.status, seen.note], ['REFUSED', 'The money has not arrived']);
+  acceptDeposit(db, admin, NOW, send(), 50_000, 'CJK5ABC123');
+  assert.equal(balance(), 100_000);
+});
+
+test('the admin gives what arrived, and has to write down the transaction ID', async () => {
+  const { db, admin, send, balance } = await setup();
+  const payment = send({ method: 'cbe', amount: 100_000, reference: '', screenshot: PNG });
+  assert.throws(() => acceptDeposit(db, admin, NOW, payment, 100_000, ''), /transaction ID/);
+  for (const amount of [0, -5, NaN, 1.5]) {
+    assert.throws(() => acceptDeposit(db, admin, NOW, payment, amount, 'FT25001ABCDE'), AdminError);
+  }
+  acceptDeposit(db, admin, NOW, payment, 99_500, 'FT25001ABCDE12345678');
+  assert.equal(balance(), 199_000);
+  const [done] = listDeposits(db, { waiting: false }, 9);
+  assert.deepEqual([done.amount, done.credited, done.reference], [100_000, 199_000, 'FT25001ABCDE']);
+});
+
+test('bad reports are refused and nothing is kept', async () => {
+  const { db, send } = await setup();
+  const bad = [
+    { method: 'cash' }, { method: 'toString' }, { amount: 0 }, { amount: -100 }, { amount: NaN }, { reference: '' },
+    { reference: '123' }, { reference: "x' OR 1=1 --" }, { screenshot: new TextEncoder().encode('<svg onload="alert(1)"/>') },
+    { screenshot: new Uint8Array(MAX_SCREENSHOT + 1) },
+  ];
+  for (const change of bad) assert.throws(() => send(change), DepositError);
+  assert.equal(countWaiting(db), 0);
+  saveHouse(db, { telebirr: '' });
+  assert.throws(() => send(), /how you paid/);
+  for (const reference of ['FT25001AAAAA', 'FT25001BBBBB', 'FT25001CCCCC']) send({ method: 'cbe', reference });
+  assert.throws(() => send({ method: 'cbe', reference: 'FT25001DDDDD' }), /3 payments waiting/);
+});
+
+test('screenshots are pictures, seen only by the sender and admins', async () => {
+  const { db, id, other, admin, send } = await setup();
+  const payment = send({ screenshot: PNG });
+  assert.deepEqual(readScreenshot(db, payment, { id, role: 'player' }), PNG);
+  assert.deepEqual(readScreenshot(db, payment, { id: admin.id, role: 'admin' }), PNG);
+  assert.equal(readScreenshot(db, payment, { id: other, role: 'player' }), null);
+  assert.equal(readScreenshot(db, 999, { id: admin.id, role: 'admin' }), null);
+  assert.equal(imageType(PNG), 'image/png');
+  assert.equal(imageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
+  assert.equal(imageType(Buffer.from('RIFF1234WEBPVP8 ')), 'image/webp');
+  assert.equal(imageType(new Uint8Array()), null);
+  assert.equal(readReference('ft25001abcde'), 'FT25001ABCDE');
+});

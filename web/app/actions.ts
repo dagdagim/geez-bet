@@ -1,14 +1,11 @@
 'use server';
 
-import { refresh } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { createSession, createUser, deleteSession, verifyUser } from '@/lib/accounts';
-import { BetError, placeBet, topUp } from '@/lib/betting';
+import { createSession, createUser, deleteSession, getUser, isUsername, verifyUser } from '@/lib/accounts';
 import { getDb } from '@/lib/db';
-import { credits, decimal, parseStake } from '@/lib/format';
-import type { BetType } from '@/lib/racing';
-import { currentUser, SESSION_COOKIE, setSessionCookie } from '@/lib/session';
+import { getHouse } from '@/lib/house';
+import { SESSION_COOKIE, setSessionCookie } from '@/lib/session';
 
 export type FormState = { error?: string; message?: string; name?: string; at?: number };
 
@@ -20,7 +17,8 @@ const text = (form: FormData, key: string) => {
 export async function register(_: FormState, form: FormData): Promise<FormState> {
   const name = text(form, 'name').trim();
   const password = text(form, 'password');
-  if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) {
+  if (!getHouse(getDb()).registration) return { name, error: 'New accounts are closed at the moment.' };
+  if (!isUsername(name)) {
     return { name, error: 'Use 3 to 20 letters, numbers or underscores for your username.' };
   }
   if (password.length < 8 || password.length > 200) {
@@ -40,17 +38,18 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const password = text(form, 'password').slice(0, 200);
   const db = getDb();
   const result = await verifyUser(db, name, password, Date.now());
-  if ('error' in result) {
+  if (result.error) {
     return {
       name,
-      error:
-        result.error === 'locked'
-          ? 'Too many attempts. Wait 10 minutes and try again.'
-          : 'That username and password don’t match.',
+      error: {
+        locked: 'Too many attempts. Wait 10 minutes and try again.',
+        blocked: 'This account is blocked. Please contact us.',
+        wrong: 'That username and password don’t match.',
+      }[result.error],
     };
   }
   await setSessionCookie(createSession(db, result.id, Date.now()));
-  redirect('/');
+  redirect(getUser(db, result.id)!.role === 'admin' ? '/admin' : '/');
 }
 
 export async function logout() {
@@ -59,34 +58,4 @@ export async function logout() {
   if (token) deleteSession(getDb(), token);
   jar.delete(SESSION_COOKIE);
   redirect('/');
-}
-
-export async function submitBet(_: FormState, form: FormData): Promise<FormState> {
-  const user = await currentUser();
-  if (!user) return { error: 'Sign in to place a bet.' };
-  const stake = parseStake(text(form, 'stake'));
-  if (stake === null) return { error: 'Enter your stake as a number, such as 10 or 2.50.' };
-  const type = text(form, 'type');
-  if (!['WIN', 'PLACE', 'EXACTA'].includes(type)) return { error: 'Pick a dog first.' };
-  const second = text(form, 'second');
-
-  try {
-    // The odds come from the server's own copy of the race, never from the form.
-    const { odds } = placeBet(
-      getDb(), user.id, Number(text(form, 'raceId')),
-      { type: type as BetType, first: Number(text(form, 'first')), second: second === '' ? null : Number(second) },
-      stake, Date.now(),
-    );
-    refresh();
-    return { message: `Bet placed: ${credits(stake)} at ${decimal(odds)}.`, at: Date.now() };
-  } catch (error) {
-    if (error instanceof BetError) return { error: error.message };
-    throw error;
-  }
-}
-
-export async function topUpBalance() {
-  const user = await currentUser();
-  if (user) topUp(getDb(), user.id);
-  refresh();
 }

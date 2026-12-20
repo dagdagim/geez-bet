@@ -2,10 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import type { Role } from '@/lib/accounts';
 
-export function Nav({ signedIn }: { signedIn: boolean }) {
+export function Nav({ role }: { role: Role | null }) {
   const path = usePathname();
-  const links = [['/', 'Race'], ['/results', 'Results'], ...(signedIn ? [['/bets', 'My bets']] : [])];
+  const links = [['/', 'Race'], ['/results', 'Results']];
+  if (role === 'player') links.push(['/bets', 'My bets'], ['/scan', 'Scan'], ['/add-money', 'Add money']);
+  if (role === 'admin') links.push(['/admin', 'Admin']);
   return (
     <nav aria-label="Main">
       {links.map(([href, label]) => {

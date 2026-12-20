@@ -26,6 +26,8 @@ let context: AudioContext | null = null;
 const recordings = new Map<string, Promise<AudioBuffer>>();
 const ANYONE = '/race/voice/any.mp3';
 
+const voicesOf = (names: string[]) => [ANYONE, ...names.map(fileOf)];
+
 function load(ctx: AudioContext, url: string) {
   let recording = recordings.get(url);
   if (!recording) {
@@ -39,7 +41,14 @@ function load(ctx: AudioContext, url: string) {
   return recording;
 }
 
+/** Fetches the recordings ahead of the race. */
+export function preloadSound(names: string[]) {
+  const ctx = (context ??= new AudioContext());
+  for (const url of [...EFFECTS, ...voicesOf(names)]) load(ctx, url).catch(() => {}); // asked for again at the race
+}
+
 export function createRaceSound(options: {
+  /** As the commentator says them. */
   names: string[];
   muted: boolean;
   /** Seconds since the traps opened. Negative before that. */
@@ -170,7 +179,7 @@ export function createRaceSound(options: {
   async function fetchAll() {
     if (loading) return;
     loading = true;
-    const voices = [ANYONE, ...options.names.map(fileOf)];
+    const voices = voicesOf(options.names);
     for (const url of recordings.keys()) {
       if (!EFFECTS.includes(url) && !voices.includes(url)) recordings.delete(url);
     }

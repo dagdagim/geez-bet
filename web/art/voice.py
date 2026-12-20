@@ -5,6 +5,7 @@ import imageio_ffmpeg
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 names = re.findall(r"'([^']+)'", open(sys.argv[1]).read()); out = sys.argv[2]; os.makedirs(out, exist_ok=True)
 if len(sys.argv) > 4: names = names[:int(sys.argv[4])]
+names += ['Trap ' + n for n in ('One', 'Two', 'Three', 'Four', 'Five', 'Six')]  # for dogs whose own name is not recorded
 k = Kokoro('kmodel/kokoro-v1.0.onnx', 'kmodel/voices-v1.0.bin')
 style = k.get_voice_style('bm_george')*.6 + k.get_voice_style('bm_fable')*.4
 SR = 24000

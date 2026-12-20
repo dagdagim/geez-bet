@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
+import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
-import { getUser, SESSION_DAYS, sessionUserId } from './accounts.ts';
+import { getUser, SESSION_DAYS, sessionUserId, type Role } from './accounts.ts';
 import { settleBets } from './betting.ts';
 import { getDb } from './db.ts';
 
@@ -24,6 +25,18 @@ export const currentUser = cache(async () => {
   const now = Date.now();
   const id = sessionUserId(db, token, now);
   if (id === null) return null;
-  settleBets(db, id, now);
+  settleBets(db, now, id);
   return getUser(db, id);
 });
+
+async function requireRole(role: Role) {
+  const user = await currentUser();
+  if (!user) redirect('/login');
+  if (user.role !== role) notFound();
+  return user;
+}
+
+/** For every admin page and action. Anyone else is sent to sign in, or told there is no such page. */
+export const requireAdmin = () => requireRole('admin');
+/** For selling, checking and paying tickets. Admins run the house, so they don't bet against it. */
+export const requirePlayer = () => requireRole('player');

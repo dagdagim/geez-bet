@@ -1,16 +1,57 @@
-// Race schedule, odds, draw and settlement. Pure functions, no database or network.
+// Race rules, odds, draw and settlement. Pure functions, no database or network.
 import { createHash, createHmac } from 'node:crypto';
 import { DOG_NAMES } from './dogs.ts';
 
-// ------------------------------------------------------------------ schedule
+// ------------------------------------------------------------------ rules
 
-// A new race every 90 seconds, worked out from the clock, so no background job is needed.
-const CYCLE = 90_000;
-const BETTING = 60_000;
-const OFF = 65_000;
-const SETTLE = 81_500;
+/** What an admin can change about the races. Times are in milliseconds, margins in whole percent. */
+export type Rules = {
+  /** How long betting stays open. */
+  betting: number;
+  /** How long the result stays up before the next race. */
+  results: number;
+  margins: { win: number; place: number; quinella: number; exacta: number };
+  dogs: Dog[];
+};
+export type Dog = Attributes & { name: string; active: boolean };
+type Attributes = {
+  speed: number;
+  acceleration: number;
+  stamina: number;
+  consistency: number;
+  trapPreference: number;
+};
+
+/** Between betting closing and the off. */
+const LOADING = 5_000;
+/** From the off until bets are paid. */
+const RUNNING = 16_500;
 /** Seconds the winner takes to reach the line on screen. */
 export const RACE_SECONDS = 14;
+export const FIELD = 6;
+
+/** A new dog's ability, worked out from its name so that it is varied but repeatable. */
+export function newDog(name: string): Dog {
+  const bytes = createHash('sha256').update(name).digest();
+  return {
+    name,
+    active: true,
+    speed: 72 + (bytes[1] % 24),
+    acceleration: 72 + (bytes[2] % 24),
+    stamina: 72 + (bytes[3] % 24),
+    consistency: 60 + (bytes[4] % 35),
+    trapPreference: 1 + (bytes[5] % 6),
+  };
+}
+
+export const DEFAULT_RULES: Rules = {
+  betting: 60_000,
+  results: 8_500,
+  margins: { win: 10, place: 6, quinella: 18, exacta: 18 },
+  dogs: DOG_NAMES.map(newDog),
+};
+
+// ------------------------------------------------------------------ schedule
 
 export type Schedule = {
   opensAt: number;
@@ -20,30 +61,28 @@ export type Schedule = {
   endsAt: number;
 };
 
-export function raceIdAt(now: number) {
-  return Math.floor(now / CYCLE);
+type Timing = Pick<Rules, 'betting' | 'results'>;
+
+export const raceLength = ({ betting, results }: Timing) => betting + LOADING + RUNNING + results;
+
+export function scheduleFrom(opensAt: number, timing: Timing): Schedule {
+  const closesAt = opensAt + timing.betting;
+  const startsAt = closesAt + LOADING;
+  const settlesAt = startsAt + RUNNING;
+  return { opensAt, closesAt, startsAt, settlesAt, endsAt: settlesAt + timing.results };
 }
 
-export function scheduleOf(raceId: number): Schedule {
-  const opensAt = raceId * CYCLE;
-  return {
-    opensAt,
-    closesAt: opensAt + BETTING,
-    startsAt: opensAt + OFF,
-    settlesAt: opensAt + SETTLE,
-    endsAt: opensAt + CYCLE,
-  };
-}
-
-/** Race number within the day (UTC), starting at 1. */
+/** Number shown to players: 1 to 960, then round again. */
 export function raceNumber(raceId: number) {
-  return (raceId % (86_400_000 / CYCLE)) + 1;
+  return (raceId % 960) + 1;
 }
 
 // ------------------------------------------------------------------ types
 
 export type Condition = 'FAST' | 'NORMAL' | 'WET' | 'HEAVY';
-export type BetType = 'WIN' | 'PLACE' | 'EXACTA';
+/** Quinella: the first two in any order. Exacta: the first two in the right order. */
+export type BetType = 'WIN' | 'PLACE' | 'QUINELLA' | 'EXACTA';
+/** `second` is null for one dog. A quinella always has the lower trap first, so each pair is written one way. */
 export type Selection = { type: BetType; first: number; second: number | null };
 
 /** Odds are whole hundredths: 450 means 4.50. Money is whole cents. */
@@ -55,13 +94,14 @@ export type Runner = {
   win: number;
   place: number;
 };
-export type ExactaPrice = { first: number; second: number; odds: number };
+export type PairPrice = { first: number; second: number; odds: number };
 export type RaceResult = { order: number[]; times: number[] };
 export type Race = {
   id: number;
   condition: Condition;
   runners: Runner[];
-  exacta: ExactaPrice[];
+  quinella: PairPrice[];
+  exacta: PairPrice[];
   seed: string;
   /** SHA-256 of the seed. Shown before the race; the seed is shown once it starts. */
   hash: string;
@@ -81,14 +121,6 @@ function randomFrom(key: string) {
 }
 
 // ------------------------------------------------------------------ odds
-
-type Attributes = {
-  speed: number;
-  acceleration: number;
-  stamina: number;
-  consistency: number;
-  trapPreference: number;
-};
 
 /** The same rating formula as js/odds-engine.js. */
 function rate(a: Attributes, trap: number, form: number[], condition: Condition) {
@@ -115,10 +147,23 @@ export function placeChances(win: number[]) {
   );
 }
 
+/** Chance of dog i winning with dog j second. */
+const exactaChance = (win: number[], i: number, j: number) => (win[i] * win[j]) / (1 - win[i]);
+
 /** Decimal odds in hundredths, rounded down to the step so the margin is never lost. */
 function price(chance: number, margin: number, step: number, max: number) {
-  const fair = 100 / (chance * (1 + margin));
+  const fair = 100 / (chance * (1 + margin / 100));
   return Math.max(101, Math.min(max, Math.floor(fair / step) * step));
+}
+
+export function quinellaPrices(win: number[], margin: number): PairPrice[] {
+  return win.flatMap((_, i) =>
+    win.slice(i + 1).map((_, k) => {
+      const j = i + 1 + k;
+      const chance = exactaChance(win, i, j) + exactaChance(win, j, i);
+      return { first: i + 1, second: j + 1, odds: price(chance, margin, 5, 7500) };
+    }),
+  );
 }
 
 // ------------------------------------------------------------------ race
@@ -139,32 +184,35 @@ export function drawOrder(chances: number[], random: () => number) {
   return order;
 }
 
-export function createRace(raceId: number, secret: string): Race {
+export function createRace(raceId: number, secret: string, rules: Rules = DEFAULT_RULES): Race {
   // Two separate keys, so nothing on the racecard gives the result away.
   const card = randomFrom(createHmac('sha256', secret).update(`card:${raceId}`).digest('hex'));
   const seed = createHmac('sha256', secret).update(`result:${raceId}`).digest('hex');
 
   const condition = (['NORMAL', 'NORMAL', 'FAST', 'WET', 'HEAVY'] as const)[Math.floor(card() * 5)];
-  const names = [...DOG_NAMES];
-  const entries = Array.from({ length: 6 }, (_, i) => {
-    const name = names.splice(Math.floor(card() * names.length), 1)[0];
+  const kennel = rules.dogs.filter((dog) => dog.active);
+  const entries = Array.from({ length: FIELD }, (_, i) => {
+    const dog = kennel.splice(Math.floor(card() * kennel.length), 1)[0];
     const form = Array.from({ length: 5 }, () => 1 + Math.floor(card() * 6));
-    return { trap: i + 1, name, form };
+    return { trap: i + 1, dog, form };
   });
 
-  const win = winChances(entries.map((e) => rate(attributesOf(e.name), e.trap, e.form, condition)));
+  const win = winChances(entries.map((e) => rate(e.dog, e.trap, e.form, condition)));
   const place = placeChances(win);
+  const { margins } = rules;
   const runners = entries.map((e, i) => ({
-    ...e,
+    trap: e.trap,
+    name: e.dog.name,
+    form: e.form,
     chance: win[i],
-    win: price(win[i], 0.1, 5, 5100),
-    place: price(place[i], 0.06, 5, 2500),
+    win: price(win[i], margins.win, 5, 5100),
+    place: price(place[i], margins.place, 5, 2500),
   }));
   const exacta = runners.flatMap((a, i) =>
     runners.flatMap((b, j) =>
       i === j
         ? []
-        : [{ first: a.trap, second: b.trap, odds: price((win[i] * win[j]) / (1 - win[i]), 0.18, 10, 15000) }],
+        : [{ first: a.trap, second: b.trap, odds: price(exactaChance(win, i, j), margins.exacta, 10, 15000) }],
     ),
   );
 
@@ -177,18 +225,9 @@ export function createRace(raceId: number, secret: string): Race {
     return Math.round(time * 100) / 100;
   });
 
-  return { id: raceId, condition, runners, exacta, seed, hash: sha256(seed), result: { order, times } };
-}
-
-/** Each dog keeps the same ability in every race it runs. */
-function attributesOf(name: string): Attributes {
-  const bytes = createHash('sha256').update(name).digest();
   return {
-    speed: 72 + (bytes[1] % 24),
-    acceleration: 72 + (bytes[2] % 24),
-    stamina: 72 + (bytes[3] % 24),
-    consistency: 60 + (bytes[4] % 35),
-    trapPreference: 1 + (bytes[5] % 6),
+    id: raceId, condition, runners, quinella: quinellaPrices(win, margins.quinella), exacta, seed, hash: sha256(seed),
+    result: { order, times },
   };
 }
 
@@ -196,20 +235,10 @@ function attributesOf(name: string): Attributes {
 
 /** Current odds for a selection, or null if it is not a valid one. */
 export function oddsFor(race: Race, s: Selection) {
-  if (s.type === 'EXACTA') {
-    return race.exacta.find((e) => e.first === s.first && e.second === s.second)?.odds ?? null;
+  if (s.type === 'EXACTA' || s.type === 'QUINELLA') {
+    return race[s.type === 'EXACTA' ? 'exacta' : 'quinella'].find((e) => e.first === s.first && e.second === s.second)?.odds ?? null;
   }
   const runner = race.runners.find((r) => r.trap === s.first);
   if (!runner || s.second !== null) return null;
   return s.type === 'WIN' ? runner.win : runner.place;
-}
-
-export function isWinner(s: Selection, order: number[]) {
-  if (s.type === 'WIN') return order[0] === s.first;
-  if (s.type === 'PLACE') return order[0] === s.first || order[1] === s.first;
-  return order[0] === s.first && order[1] === s.second;
-}
-
-export function payout(stake: number, odds: number) {
-  return Math.floor((stake * odds) / 100);
 }

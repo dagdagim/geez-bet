@@ -8,15 +8,18 @@
   },
   "scripts": {
     "dev": "next dev",
+    "phone": "node scripts/phone.ts",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "admin": "node --disable-warning=ExperimentalWarning scripts/admin.ts",
     "test": "node --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "next": "^16.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zxing-wasm": "^3.1.9"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

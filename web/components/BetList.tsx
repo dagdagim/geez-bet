@@ -1,8 +1,9 @@
 import type { Bet } from '@/lib/betting';
 import { BET_TYPE, credits, decimal } from '@/lib/format';
+import { payout } from '@/lib/payout';
 import { Trap } from './Trap';
 
-const STATUS = { OPEN: 'Open', WON: 'Won', LOST: 'Lost' };
+export const STATUS = { OPEN: 'Open', WON: 'Won', LOST: 'Lost', VOID: 'Refunded' };
 
 export function BetList({ bets, raceLabel }: { bets: Bet[]; raceLabel?: (bet: Bet) => React.ReactNode }) {
   return (
@@ -19,7 +20,8 @@ export function BetList({ bets, raceLabel }: { bets: Bet[]; raceLabel?: (bet: Be
           <div className="bet-money">
             <span>{credits(bet.stake)} at {decimal(bet.odds)}</span>
             <span className={`status status-${bet.status.toLowerCase()}`}>
-              {STATUS[bet.status]}{bet.status === 'WON' && ` ${credits(bet.paid)}`}
+              {bet.status === 'OPEN' ? `Can win ${credits(payout(bet.stake, bet.odds))}` : STATUS[bet.status]}
+              {bet.status === 'WON' && ` ${credits(bet.paid)}`}
             </span>
           </div>
           {raceLabel && <div className="bet-race">{raceLabel(bet)}</div>}

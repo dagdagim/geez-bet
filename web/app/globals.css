@@ -28,7 +28,7 @@ h1, h2 { font-family: var(--font-display), sans-serif; line-height: 1.15; text-w
 h1 { font-size: 34px; }
 h2 { font-size: 23px; }
 a { color: var(--link); text-underline-offset: 3px; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button, a { touch-action: manipulation; }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
@@ -73,12 +73,20 @@ nav a[aria-current] { color: #fff; box-shadow: inset 0 -3px var(--accent); }
 .button:disabled { background: var(--line); color: var(--muted); }
 .button.secondary { background: var(--night); color: #fff; }
 .button.secondary:hover { background: var(--night-line); }
+.button.danger { background: var(--bad); color: #fff; }
+.button.danger:hover { background: #861a14; }
+.button.danger:disabled { background: var(--line); color: var(--muted); }
 .wide { width: 100%; }
+.icon-button {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface);
+}
+.icon-button:hover { border-color: var(--ink); }
 .link-button {
   border: 0; background: none; color: var(--link); min-height: 44px; padding: 0 4px; text-decoration: underline;
 }
 label { display: block; font-weight: 600; }
-input:not([type='checkbox'], [type='hidden']) {
+input:not([type='checkbox'], [type='hidden']), select {
   width: 100%; min-height: 46px; padding: 0 12px; border: 1px solid #8b96ab; border-radius: var(--radius);
   background: #fff;
 }
@@ -92,13 +100,15 @@ input:not([type='checkbox'], [type='hidden']) {
 .page > .button { width: auto; }
 
 /* Race page */
-.race-bar { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 12px; }
+.race-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 12px; }
 .countdown { margin-left: auto; font-weight: 600; }
 .countdown strong {
   display: inline-block; min-width: 2.2em; text-align: right;
   font: 700 30px/1 var(--font-display), sans-serif; font-variant-numeric: tabular-nums;
 }
 .countdown.urgent strong { color: var(--bad); }
+.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 16px; }
+.announcement { margin-bottom: 16px; background: var(--night); color: #fff; }
 .room { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 .room-main, .room-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .room-side { position: sticky; top: 16px; }
@@ -126,6 +136,41 @@ input:not([type='checkbox'], [type='hidden']) {
 .podium div { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
 .podium div > span:first-child { font: 700 22px/1 var(--font-display), sans-serif; color: var(--accent); }
 .fingerprint { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* The race over the whole window. Everything on it is sized to be read across a room. */
+html:has(.stage) { overflow: hidden; }
+.stage { position: fixed; inset: 0; z-index: 50; background: var(--night); outline: 0; }
+.stage :focus-visible { outline-color: var(--accent); }
+.track-full { width: 100%; height: 100%; border-radius: 0; }
+.track-full canvas { height: 100%; aspect-ratio: auto; }
+.track-full .track-info {
+  top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); right: auto;
+  flex-direction: column; align-items: flex-start;
+}
+.track-full .track-controls { top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); }
+.stage-title {
+  padding: 8px 14px; border-radius: var(--radius); background: rgb(16 24 42 / 0.75); color: #fff; font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.stage-title strong { margin-right: 8px; font: 700 24px/1 var(--font-display), sans-serif; color: var(--accent); }
+.board { display: grid; gap: 4px; padding: 4px 8px 4px 4px; list-style: none; color: #fff; font-weight: 600; }
+.board li { display: flex; align-items: center; gap: 10px; }
+.track-foot {
+  position: absolute; inset: auto 16px max(16px, env(safe-area-inset-bottom)); display: grid; justify-items: center;
+  gap: 10px; pointer-events: none;
+}
+.track-foot .track-caption { padding: 8px 18px; font-size: 22px; }
+.track-foot .podium { width: min(900px, 100%); padding: 18px 24px; background: rgb(16 24 42 / 0.9); }
+.track-foot .podium strong { font-size: 20px; }
+.podium > p { grid-column: 1 / -1; font-weight: 600; }
+.podium > .stage-won { font: 700 34px/1.1 var(--font-display), sans-serif; }
+.stage-won { color: var(--accent); }
+.stage-bets { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0; list-style: none; color: #fff; }
+.stage-bets li {
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--radius);
+  background: rgb(16 24 42 / 0.75); font-variant-numeric: tabular-nums;
+}
+.stage-bets .stage-won { color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 
 /* Traps: standard racing jacket colours */
 .trap {
@@ -165,31 +210,44 @@ th.odds-cell, td.odds-cell { width: 106px; text-align: center; }
   background: var(--sunken); font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums;
   transition: background-color 150ms, border-color 150ms;
 }
-.odds:hover:not(:disabled) { border-color: var(--ink); }
+strong.odds { display: grid; place-items: center; }
+button.odds:hover:not(:disabled) { border-color: var(--ink); }
 .odds[aria-pressed='true'] { background: var(--accent); border-color: var(--accent-strong); }
 .odds:disabled { color: var(--muted); }
 
-/* Bet slip */
-.slip h2 { margin-bottom: 8px; }
-.slip form { display: grid; gap: 10px; }
-.slip label { margin-bottom: -6px; }
-.slip > .notice { margin-top: 10px; }
-.slip-pick {
-  display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: start; padding: 12px 12px 0;
-  border-radius: var(--radius); background: var(--sunken);
+.pair-odds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; }
+.pair-odds th, .pair-odds td { width: auto; padding: 6px 4px; text-align: center; }
+.pair-odds td { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pair-odds thead td { border: 0; }
+/* On a screen on the wall everything fits at once: dogs on the left, pairs beside them. */
+@media (min-width: 1500px) {
+  body:has(.pair-odds) .wrap { max-width: 1780px; }
+  .room-main:has(.pair-odds) { grid-template-columns: minmax(0, 1fr) 500px; align-items: start; }
+  .room-main:has(.pair-odds) .fingerprint { grid-column: 1 / -1; }
+  .pair-odds { grid-template-columns: minmax(0, 1fr); }
 }
-.slip-pick .link-button { justify-self: start; }
+
+.scan-page { max-width: 560px; margin: 0 auto; }
+.phone-scan { display: grid; gap: 12px; }
+.phone-scan .button { min-height: 60px; font-size: 18px; }
+.photo { display: grid; place-items: center; cursor: pointer; }
+.photo:focus-within { outline: 3px solid var(--link); outline-offset: 2px; }
+.viewfinder { border-radius: var(--radius); overflow: hidden; background: var(--night); }
+.viewfinder video { display: block; width: 100%; max-height: 60vh; object-fit: cover; }
+
+/* Bet slip */
+.slip { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .slip-dog { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.slip-odds { font: 700 28px/1 var(--font-display), sans-serif; }
-.stake-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 48px); gap: 8px; }
 .chip {
   min-height: 46px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--sunken); font-weight: 600;
 }
 .chip:hover { border-color: var(--ink); }
 .slip-return { display: flex; justify-content: space-between; align-items: baseline; }
+.slip-wins { display: block; margin-top: 4px; color: var(--good); font-weight: 600; font-variant-numeric: tabular-nums; }
+.slip-most strong { color: var(--good); }
 .slip-return strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.top-up { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.notice a { color: inherit; }
 
 /* Bets */
 .bet-list { padding: 0; list-style: none; width: 100%; }
@@ -199,7 +257,7 @@ th.odds-cell, td.odds-cell { width: 106px; text-align: center; }
 }
 .bet-list li:first-child { border-top: 0; }
 .bet-pick, .bet-money { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.bet-type { font-weight: 700; min-width: 50px; }
+.bet-type { font-weight: 700; min-width: 68px; }
 .bet-money { font-variant-numeric: tabular-nums; }
 .bet-race { width: 100%; font-size: 14px; color: var(--muted); }
 .status { padding: 2px 10px; border-radius: 6px; font-weight: 600; background: var(--page); }
@@ -214,6 +272,117 @@ th.odds-cell, td.odds-cell { width: 106px; text-align: center; }
 .proof dt { font-weight: 600; margin-top: 8px; }
 .proof dd { font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
 
+/* A player's own page */
+.code { font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
+.desk-top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px 40px; margin-bottom: 20px; }
+.scan { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; flex: 1 1 380px; max-width: 560px; }
+.scan label { grid-column: 1 / -1; }
+.scan input:not([type='checkbox']) { min-height: 52px; font-size: 18px; border-width: 2px; border-color: var(--night); }
+.till { display: flex; gap: 28px; }
+.till dt { color: var(--muted); font-size: 14px; }
+.till dd { font: 700 26px/1.1 var(--font-display), sans-serif; font-variant-numeric: tabular-nums; }
+.desk.panel { margin-top: 16px; }
+.paper-choice { display: flex; align-items: center; gap: 10px; }
+.paper-choice select { width: auto; }
+.slip-lines { padding: 0; list-style: none; }
+.slip-lines li {
+  display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line);
+}
+.slip-lines li:first-child { border-top: 0; padding-top: 0; }
+.slip-lines li > div:last-child { text-align: right; }
+.slip-lines input { text-align: right; font-weight: 700; }
+.stake-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.answer {
+  width: min(560px, calc(100vw - 24px)); padding: 0; border: 0; border-radius: 12px; color: var(--ink); overflow: hidden auto;
+}
+.answer::backdrop { background: rgb(10 16 32 / 0.7); }
+.answer-head { padding: 26px 24px; text-align: center; color: #fff; font-size: 18px; }
+.answer-head h2 { font-size: 46px; }
+.answer-due { margin-top: 4px; font: 700 34px/1.1 var(--font-display), sans-serif; font-variant-numeric: tabular-nums; }
+.answer-good .answer-head { background: var(--good); }
+.answer-bad .answer-head { background: var(--bad); }
+.answer-wait .answer-head { background: var(--night); }
+.answer-body { padding: 16px 24px 0; }
+.answer-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 18px 24px 22px; }
+
+/* The printed ticket, black on white and as wide as the paper */
+.paper { display: none; }
+@media print {
+  @page { margin: 0; }
+  body:has(> .paper), body:has(.paper) { display: block; min-height: 0; background: #fff; }
+  body:has(.paper) > :not(main), body:has(.paper) main > :not(.paper) { display: none !important; }
+  body:has(.paper) main { margin: 0; padding: 0; max-width: none; }
+  .paper {
+    display: block; margin: 0; padding: 3mm 4mm 6mm; box-sizing: content-box; color: #000; background: #fff;
+    font: 11pt/1.3 Arial, sans-serif; text-align: center;
+  }
+  .paper ul { margin: 2mm 0; padding: 0; list-style: none; text-align: left; }
+  .paper li { padding: 1.5mm 0; border-top: 1px dashed #000; }
+  .paper-name { font-size: 17pt; font-weight: 700; }
+  .paper-copy { font-weight: 700; border: 1px solid #000; }
+  .paper-race { font-size: 14pt; font-weight: 700; }
+  .paper-row { display: flex; flex-wrap: wrap; column-gap: 3mm; white-space: nowrap; }
+  .paper-row span:last-child { margin-left: auto; }
+  .paper-total { padding-top: 1.5mm; border-top: 1px solid #000; font-size: 13pt; font-weight: 700; }
+  .paper svg { display: block; margin: 4mm auto 1mm; max-width: none; }
+  .paper-code { font-size: 13pt; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 2mm; }
+}
+
+/* Admin */
+.admin { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 24px; align-items: start; flex: 1; padding-top: 20px; padding-bottom: 40px; }
+.admin-nav { position: sticky; top: 16px; display: grid; gap: 2px; }
+.admin-nav a { color: var(--ink); border-radius: var(--radius); }
+.admin-nav a:hover { color: var(--ink); background: var(--surface); }
+.admin-nav a[aria-current] { color: #fff; background: var(--night); box-shadow: none; }
+.admin .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.admin .card-head { margin: 0; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.tiles .panel { gap: 2px; }
+.tiles dt { font-weight: 600; color: var(--muted); }
+.tiles dd { display: grid; }
+.tiles strong { font: 700 34px/1.15 var(--font-display), sans-serif; font-variant-numeric: tabular-nums; }
+.switches { display: flex; flex-wrap: wrap; gap: 12px; align-items: start; }
+.switches form { display: grid; gap: 8px; justify-items: start; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px 16px; align-items: end; }
+.fields .button { justify-self: start; }
+.fields > .button, .fields > .notice, .fields > .whole { grid-column: 1 / -1; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 500; }
+.filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.filter input:not([type='hidden']), .filter select { flex: 0 1 240px; width: auto; }
+.inline-form { display: inline; }
+.count {
+  position: relative; margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--bad); color: #fff; font-size: 14px; font-weight: 700;
+}
+.payments { display: grid; gap: 20px; padding: 0; list-style: none; }
+.payments > li {
+  display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 14px 20px; padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.payments > li:first-child { border-top: 0; padding-top: 0; }
+.payments > li > div { display: grid; gap: 12px; align-content: start; }
+.payment-shot {
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: 240px; padding: 12px; border-radius: var(--radius);
+  background: var(--sunken); color: var(--muted); text-align: center;
+}
+a.payment-shot { padding: 0; border: 1px solid var(--line); }
+.payment-shot img { width: 100%; height: 100%; object-fit: contain; }
+.payment-state .sub { min-width: 220px; white-space: normal; }
+.payment-sum { font: 700 30px/1.1 var(--font-display), sans-serif; }
+.dogs { padding: 0; list-style: none; }
+.dogs li { border-top: 1px solid var(--line); }
+.dogs summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 48px; cursor: pointer; }
+.dogs summary strong { min-width: 150px; }
+.dogs summary .status { margin-left: auto; }
+.dogs form { padding: 8px 0 20px; }
+.log td { vertical-align: top; }
+.log td:nth-child(-n + 2) { white-space: nowrap; padding-right: 22px; }
+.tabs { flex-wrap: wrap; }
+.tabs a { color: var(--muted); }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px var(--night); }
+.pager { align-items: center; justify-content: space-between; }
+.pager a { color: var(--link); }
+
 /* Sign in */
 .auth { max-width: 420px; margin: 24px auto; display: grid; gap: 14px; }
 .auth form { display: grid; gap: 8px; }
@@ -221,6 +390,28 @@ th.odds-cell, td.odds-cell { width: 106px; text-align: center; }
 .auth .button { margin-top: 8px; }
 .auth form .check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-weight: 500; }
 .check input { width: 20px; height: 20px; accent-color: var(--night); }
+.notice { overflow-wrap: anywhere; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.add-money { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.add-money > .whole { grid-column: 1 / -1; }
+.add-money .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.pay-to { display: grid; gap: 10px; }
+.pay-to > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 12px 16px;
+  border-radius: var(--radius); background: var(--sunken);
+}
+.pay-to dt { grid-column: 1 / -1; font-weight: 600; color: var(--muted); }
+.pay-to dd { font: 700 28px/1.2 var(--font-display), sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; padding: 0; margin: 0; border: 0; }
+.ways legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.ways label {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border: 1px solid #8b96ab;
+  border-radius: var(--radius);
+}
+.ways label:has(:checked) { border-color: var(--night); box-shadow: inset 0 0 0 1px var(--night); }
+.ways input:not([type='checkbox']) { width: 20px; min-height: 20px; height: 20px; padding: 0; accent-color: var(--night); }
+input[type='file']:not([type='checkbox']) { padding: 9px 12px; }
 
 @media (max-width: 900px) {
   .room { grid-template-columns: minmax(0, 1fr); }
@@ -229,24 +420,31 @@ th.odds-cell, td.odds-cell { width: 106px; text-align: center; }
     position: fixed; z-index: 10; inset: auto 0 0; border-radius: 14px 14px 0 0;
     padding-bottom: max(18px, env(safe-area-inset-bottom)); box-shadow: 0 -6px 24px rgb(20 28 46 / 0.28);
   }
+  /* Only the bets scroll, so that the total and the print button stay in view. */
+  .slip-active { display: flex; flex-direction: column; max-height: 62vh; overflow-y: auto; }
+  .slip-active > * { flex: none; }
+  .slip-active .slip-lines { flex: 0 1 auto; min-height: 112px; overflow-y: auto; margin: -4px; padding: 4px; }
   .slip-active h2 { display: none; }
-  main:has(.slip-active) { padding-bottom: 360px; }
-  /* The slip is far down the page here, so show the confirmation on screen for a moment. */
-  .slip > .good {
-    position: fixed; z-index: 10; inset: auto 12px max(12px, env(safe-area-inset-bottom)); margin: 0;
-    box-shadow: 0 4px 18px rgb(20 28 46 / 0.3); animation: confirm 5s forwards;
-  }
+  main:has(.slip-active) { padding-bottom: 62vh; }
+}
+@media (max-width: 900px) {
+  .add-money { grid-template-columns: minmax(0, 1fr); }
+  .admin { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .admin-nav { position: static; display: flex; overflow-x: auto; }
+  .admin-nav a { flex: none; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   .wrap { padding: 0 12px; }
   .site-header .wrap { padding-top: 10px; gap: 4px 12px; }
-  nav { order: 3; width: 100%; }
-  nav a { flex: 1; text-align: center; }
+  nav { order: 3; width: 100%; overflow-x: auto; }
+  nav a { flex: 1 0 auto; padding-inline: 8px; text-align: center; white-space: nowrap; }
   .account { gap: 10px; }
   .panel { padding: 14px; }
   h1 { font-size: 28px; }
-  .countdown { width: 100%; margin: 0; }
-  .track canvas { aspect-ratio: 16 / 10; }
+  .countdown { order: 1; width: 100%; margin: 0; }
+  .race-bar .icon-button { margin-left: auto; }
+  .track:not(.track-full) canvas { aspect-ratio: 16 / 10; }
   .track-info { top: 8px; left: 8px; right: 152px; gap: 4px; }
   .track-order { padding: 4px; }
   .track-order .trap { width: 22px; height: 22px; font-size: 13px; }
@@ -254,7 +452,13 @@ th.odds-cell, td.odds-cell { width: 106px; text-align: center; }
   .track-caption { padding: 4px 10px; font-size: 14px; }
   th.odds-cell, td.odds-cell { width: 80px; }
   .podium { padding: 12px; gap: 8px; }
-  .podium strong { width: 100%; font-size: 15px; line-height: 1.2; }
+  .podium strong, .track-foot .podium strong { width: 100%; font-size: 15px; line-height: 1.2; }
+  .track-full .track-info { max-width: calc(100% - 32px); top: max(68px, env(safe-area-inset-top)); }
+  .track-foot .track-caption { font-size: 18px; text-align: center; }
+  .track-foot { inset: auto 12px max(20px, env(safe-area-inset-bottom)); }
+  .tiles { gap: 8px; }
+  .tiles strong { font-size: 27px; }
+  .admin-nav { order: 0; }
+  .payments > li { grid-template-columns: minmax(0, 1fr); }
 }
-@keyframes confirm { 0%, 92% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } [data-sound] { display: none !important; } }

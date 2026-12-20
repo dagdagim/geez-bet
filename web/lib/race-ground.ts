@@ -64,7 +64,7 @@ void main() {
 }`;
 
 /** Returns null where WebGL 2 is missing. `draw` gives back a canvas to copy from straight away. */
-export function createGround(images: { sand: HTMLImageElement; grass: HTMLImageElement }) {
+export function createGround(images: { sand: ImageBitmap; grass: ImageBitmap }) {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: true });
   if (!gl) return null;
@@ -123,9 +123,8 @@ export function createGround(images: { sand: HTMLImageElement; grass: HTMLImageE
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return canvas;
     },
-    destroy() {
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-    },
+    /** The browser took the graphics card back. A new ground has to be made. */
+    lost: () => gl.isContextLost(),
   };
 }
 export type Ground = NonNullable<ReturnType<typeof createGround>>;

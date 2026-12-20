@@ -1,17 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { callRace } from '@/lib/commentary';
+import { callRace, voiceOf } from '@/lib/commentary';
 import clips from '@/lib/commentary-clips.json';
 import { planRace } from '@/lib/race-plan';
-import { createRaceSound, type RaceSound } from '@/lib/race-sound';
-import { createRaceView, type RaceView } from '@/lib/race-view';
+import { createRaceSound, preloadSound, type RaceSound } from '@/lib/race-sound';
+import { createRaceView, preloadPictures, type RaceView } from '@/lib/race-view';
 import type { RaceResult } from '@/lib/racing';
-import { TrapList } from './Trap';
+import { Icon } from './Icon';
+import { Board, TrapList } from './Trap';
 
+type Runners = { trap: number; name: string }[];
 type Props = {
   raceId: number;
-  runners: { trap: number; name: string }[];
+  runners: Runners;
   seconds: number;
   /** Dogs wait in the traps until there is a result to run to. */
   result: RaceResult | null;
@@ -21,6 +23,14 @@ type Props = {
   run?: number;
   /** Crowd noise before and after the race too. */
   live?: boolean;
+  /** Fills whatever it is put in, with the dogs' names beside the running order. */
+  full?: boolean;
+  /** Above the running order. */
+  heading?: React.ReactNode;
+  /** More buttons after zoom and sound. */
+  controls?: React.ReactNode;
+  /** Along the bottom. */
+  children?: React.ReactNode;
 };
 
 const ZOOMS = [1, 1.3, 1.65, 2.1];
@@ -39,7 +49,17 @@ const soundChoice = {
   },
 };
 
-export function RaceTrack({ raceId, runners, seconds, result, clock, run = 0, live = false }: Props) {
+const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Fetches the pictures and recordings for a race that is about to be shown. */
+export function prepareRace(runners: Runners) {
+  preloadPictures();
+  if (soundChoice.read() && !lessMotion()) preloadSound(runners.map((r) => voiceOf(r, clips)));
+}
+
+export function RaceTrack({
+  raceId, runners, seconds, result, clock, run = 0, live = false, full = false, heading, controls, children,
+}: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<RaceView>(null);
   const sound = useRef<RaceSound>(null);
@@ -54,7 +74,7 @@ export function RaceTrack({ raceId, runners, seconds, result, clock, run = 0, li
 
   useEffect(() => {
     const now = () => time.current();
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = lessMotion();
     view.current = createRaceView(canvas.current!, {
       traps: runners.map((r) => r.trap),
       seconds,
@@ -69,7 +89,7 @@ export function RaceTrack({ raceId, runners, seconds, result, clock, run = 0, li
     // With nothing moving on screen, the race is not called either.
     if (!still) {
       sound.current = createRaceSound({
-        names: runners.map((r) => r.name),
+        names: runners.map((r) => voiceOf(r, clips)),
         muted: !soundChoice.read(),
         clock: now,
         ambient: live,
@@ -91,7 +111,7 @@ export function RaceTrack({ raceId, runners, seconds, result, clock, run = 0, li
   useEffect(() => {
     if (!result) return;
     const race = planRace(result, seconds);
-    lines.current = callRace(race, new Map(runners.map((r) => [r.trap, r.name])), clips);
+    lines.current = callRace(race, new Map(runners.map((r) => [r.trap, voiceOf(r, clips)])), clips);
     view.current?.setResult(result);
     sound.current?.setRace(lines.current, seconds, race.last);
   }, [raceId, run, started, seconds, live]);
@@ -101,16 +121,27 @@ export function RaceTrack({ raceId, runners, seconds, result, clock, run = 0, li
   useEffect(() => view.current?.setZoom(ZOOMS[zoom]), [zoom, raceId, run, seconds, live]);
 
   return (
-    <div className="track">
+    <div className={full ? 'track track-full' : 'track'}>
       <canvas ref={canvas} role="img" aria-label="Six greyhounds racing on a floodlit sand track" />
       <div className="track-info">
+        {heading}
         {order.length > 0 && (
           <div className="track-order">
-            <TrapList order={order} label="Running order, leader first" />
+            {full ? (
+              <Board order={order} names={new Map(runners.map((r) => [r.trap, r.name]))} />
+            ) : (
+              <TrapList order={order} label="Running order, leader first" />
+            )}
           </div>
         )}
-        {caption && <p className="track-caption">{caption}</p>}
+        {caption && !full && <p className="track-caption">{caption}</p>}
       </div>
+      {full && (
+        <div className="track-foot">
+          {caption && <p className="track-caption">{caption}</p>}
+          {children}
+        </div>
+      )}
       <div className="track-controls">
         <button type="button" aria-label="Zoom out" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)}>
           <Icon d="M5 12h14" />
@@ -131,16 +162,8 @@ export function RaceTrack({ raceId, runners, seconds, result, clock, run = 0, li
         >
           <Icon d={audible ? 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' : 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5'} />
         </button>
+        {controls}
       </div>
     </div>
-  );
-}
-
-function Icon({ d }: { d: string }) {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={d} />
-    </svg>
   );
 }

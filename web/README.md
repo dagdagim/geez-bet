@@ -1,21 +1,83 @@
 # GreyHouse
 
-Greyhound race betting with play credits. A new race runs every 90 seconds.
+Greyhound race betting for betting places. A new race runs every 90 seconds, unless an admin changes the timing.
+
+- **Admin** (`/admin`) controls everything: races, timing, odds, dogs, accounts, balances, bets, settings, and a log of
+  every change.
+- **Players** (`/`) run a place of their own. They take cash from customers and sell them printed tickets. The stake
+  comes out of the player's balance and winnings go into it when the race ends. Scanning a ticket says whether it won,
+  and the player hands over the cash.
+- **Anyone else** who opens `/` gets the odds and the races, for a TV on the wall.
+
+There are four kinds of bet:
+
+| Bet | Dogs | Wins when |
+| --- | --- | --- |
+| Win | 1 | It finishes first. |
+| Place | 1 | It finishes first or second. |
+| Quinella | 2 | They finish first and second, in any order. |
+| Exacta | 2 | They finish first and second, in the order picked. |
+
+When betting closes the race fills the screen, and then it is back to the odds.
 
 Needs Node.js 24 or newer.
 
 ```
 npm install
 npm run dev        # http://localhost:3000
-npm test           # odds, draw, payouts, accounts
+npm test           # odds, draw, payouts, accounts, admin, tickets, payments
+npm run admin -- <username>   # makes an admin, see below
 npm run build && npm start
 ```
 
-## Settings
+## Accounts
+
+`npm run admin -- <username>` makes that account an admin. If there is no such account it is created, and its password
+is shown once. Add `--new-password` if an admin has forgotten theirs. Admins can't sell tickets.
+
+Admins add players on the Accounts page, and can give or take credits there. New accounts start with nothing, unless
+Settings says otherwise. Taking cash bets needs a gambling licence in most countries.
+
+Nobody can pick a winner or see one early, admins included. The draw is fixed before betting opens and its fingerprint
+is shown to players, so the result can be checked afterwards.
+
+## Buying credits
+
+1. An admin enters the Telebirr number and CBE account on the Settings page. Until then players can't send payments.
+2. The player sends the money, opens "Add money", and gives the amount with the transaction ID, a screenshot, or both.
+3. It shows up on the admin Payments page. The admin finds the money in their own Telebirr or CBE account, then accepts
+   it, and the credits are added at once. Or they refuse it with a reason, which the player sees.
+
+One birr buys 2 credits: `CREDITS_PER_BIRR` in `lib/deposits.ts`. On tickets a credit is one birr of cash, so
+the difference is what a player earns. Credits can't be turned back into money.
+
+Each transaction ID gives credits once. The site does not talk to Telebirr or CBE, so looking for the money is up to
+the admin: screenshots can be faked.
+
+## Ticket printer and scanner
+
+- **Printer**: any receipt printer with a Windows driver. Make it the default printer, set its paper to 80 or 58 mm,
+  and choose the same width above the list of tickets. Each computer remembers its own.
+- **Printing without a dialog**: close Chrome, then start it with `chrome.exe --kiosk-printing http://localhost:3000`.
+  Every ticket then goes straight to the default printer.
+- **Scanner**: any USB scanner that types like a keyboard, with Code 128 on and "Enter" after each scan. Most come set
+  this way. A scan is picked up anywhere on the race page, even while a race is running.
+
+- **A phone instead of a scanner**: sign in on the phone with the account that sold the ticket, and open Scan. The
+  camera reads the barcode live and shows whether the ticket has won. Browsers only allow live video over HTTPS; without
+  it the page reads a photo instead. To try it, put the phone on the same Wi-Fi, run `npm run phone` in place of
+  `npm run dev`, and open the `https` address it prints. The phone warns once about the certificate, as this computer
+  made it itself.
+
+A ticket's number is random. It can be paid only once, and only by the player who sold it, so a copy is worth nothing.
+
+## Environment
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `DATABASE_FILE` | `data/greyhouse.db` | Where accounts, bets and the race secret are stored. |
+| `DATABASE_FILE` | `data/greyhouse.db` | Where accounts, bets, screenshots and the race secret are stored. |
+| `TZ` | The server's own | Time zone for tickets, daily totals and the admin pages, such as `Africa/Addis_Ababa`. |
+| `CAMERA_PORT` | `3443` | Port of the HTTPS address that `npm run phone` opens. |
 | `RACE_SECRET` | Made on first run | Decides every race. Anyone who has it can work out future results. |
 
 Keep the database on a disk that survives restarts and run one server. Hosts that wipe local files on each
@@ -23,18 +85,26 @@ deploy need a hosted database instead. Use HTTPS in production: the sign-in cook
 
 ## Where things are
 
-- `lib/racing.ts`: schedule, odds, draw and bet rules
-- `lib/betting.ts`: placing bets, payouts, top-ups and stake limits
-- `lib/dogs.ts`: dog names
+- `lib/racing.ts`: odds, draw and bet rules
+- `lib/schedule.ts`: which race is on, and the rules it runs by
+- `lib/betting.ts`: checking bets, payouts and refunds
+- `lib/house.ts`: stake limits and the other settings
+- `lib/read-barcode.ts`: reading a barcode with a phone's camera, using [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
+- `scripts/phone.ts`, `lib/certificate.ts`: the site over HTTPS for a phone on the same Wi-Fi
+- `lib/tickets.ts`, `lib/barcode.ts`: selling, checking and paying tickets
+- `lib/deposits.ts`: payments that players send, for an admin to check
+- `lib/admin.ts`: everything the admin pages read and change
+- `lib/dogs.ts`: the dogs a new database starts with
 - `lib/race-plan.ts`: where each dog is at every moment
 - `lib/race-view.ts`, `lib/race-ground.ts`: draw the race, camera and zoom, from the images in `public/race`
 - `lib/commentary.ts`: what the commentator says and when
 - `lib/race-sound.ts`: crowd, hare, traps, paws and commentator
 - `art/`: the scripts that made the pictures and recordings
 
-## Changing the dogs' names
+## The commentator and new dogs
 
-Each name has its own recorded lines, so a new name in `lib/dogs.ts` needs recording too, or `npm test` fails.
+Add and rename dogs on the admin Dogs page. The commentator has recorded lines for the 36 names in `lib/dogs.ts`, and
+calls any other dog by its trap: "Trap Four hits the front!" To record another name, add it to that file and run this.
 In Python 3.10 to 3.13:
 
 ```

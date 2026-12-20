@@ -6,7 +6,7 @@ export const METRE = 165;
 export const LENGTH = 190;
 export const SPEED = 2100; // per second
 /** The broadcast runs this many seconds behind the real off, so the result is here before the traps open. */
-export const START_DELAY = 1.2;
+export const START_DELAY = 1.6;
 
 export type RunResult = { order: number[]; times: number[] };
 type Plan = { finish: number; a: number; b: number; phase: number; cadence: number };
