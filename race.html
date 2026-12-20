@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Greyhound race</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; padding: 20px 16px 32px;
+      background: #10161f; color: #eef1f4;
+      font: 16px/1.45 system-ui, "Segoe UI", Arial, sans-serif;
+    }
+    main { max-width: 1180px; margin: 0 auto; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 22px; }
+    h2 { margin: 24px 0 8px; font-size: 17px; }
+    button {
+      border: 0; border-radius: 6px; padding: 11px 22px; cursor: pointer;
+      background: #f2b63c; color: #1b1405; font: inherit; font-weight: 700;
+    }
+    button:hover { background: #ffc752; }
+    button:disabled { background: #3a4452; color: #a5afbb; cursor: default; }
+    button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+    #track { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 72vh; border-radius: 8px; }
+    #order { display: flex; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; min-height: 34px; }
+    .trap {
+      display: inline-grid; place-items: center; width: 34px; height: 34px;
+      border-radius: 5px; font-weight: 800;
+    }
+    .t1 { background: #d3202b; color: #fff; }
+    .t2 { background: #1d56b8; color: #fff; }
+    .t3 { background: #f4f4f0; color: #16181c; }
+    .t4 { background: #1b1d22; color: #fff; box-shadow: inset 0 0 0 1px #59616d; }
+    .t5 { background: #f07a13; color: #16181c; }
+    .t6 { background: repeating-linear-gradient(90deg, #1b1d22 0 4px, #f4f4f0 4px 8px); color: #d3202b; box-shadow: inset 0 0 0 1px #59616d; }
+    .t6 b { background: #f4f4f0; border-radius: 50%; width: 22px; line-height: 22px; text-align: center; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #27303c; }
+    th { color: #a5afbb; font-weight: 600; font-size: 14px; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Greyhound race</h1>
+    <button id="start" type="button">Start race</button>
+  </header>
+  <canvas id="track" role="img" aria-label="Six greyhounds racing on a sand track"></canvas>
+  <ol id="order" aria-label="Running order, leader first"></ol>
+  <section id="results" aria-live="polite" hidden>
+    <h2>Result</h2>
+    <table>
+      <thead><tr><th>Place</th><th>Trap</th><th>Dog</th><th class="num">Time</th><th class="num">Behind</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+
+<script src="js/simulation-engine.js"></script>
+<script src="js/greyhound-runner.js"></script>
+<script>
+  // Change names, coats and ratings here.
+  // Coats: fawn, black, brindle, white, blue, red.
+  var dogs = [
+    { id: 'd1', trap: 1, name: 'Copper Lane',   coat: 'fawn',    attributes: { speed: 84, acceleration: 82, stamina: 80, consistency: 70, trapPreference: 1 } },
+    { id: 'd2', trap: 2, name: 'Night Courier', coat: 'black',   attributes: { speed: 86, acceleration: 79, stamina: 81, consistency: 62, trapPreference: 2 } },
+    { id: 'd3', trap: 3, name: 'Tiger Biscuit', coat: 'brindle', attributes: { speed: 82, acceleration: 86, stamina: 80, consistency: 66, trapPreference: 3 } },
+    { id: 'd4', trap: 4, name: 'Salt Harbour',  coat: 'white',   attributes: { speed: 83, acceleration: 83, stamina: 84, consistency: 60, trapPreference: 4 } },
+    { id: 'd5', trap: 5, name: 'Slate Runner',  coat: 'blue',    attributes: { speed: 85, acceleration: 81, stamina: 83, consistency: 64, trapPreference: 5 } },
+    { id: 'd6', trap: 6, name: 'Ember Road',    coat: 'red',     attributes: { speed: 84, acceleration: 84, stamina: 82, consistency: 58, trapPreference: 6 } }
+  ];
+
+  var button = document.getElementById('start');
+  var orderList = document.getElementById('order');
+  var results = document.getElementById('results');
+  var result = null, shown = '';
+
+  function badge(trap) {
+    return '<span class="trap t' + trap + '"><b>' + trap + '</b></span>';
+  }
+
+  var race = GreyhoundRunner.createRace(document.getElementById('track'), {
+    dogs: dogs,
+    seconds: 14,
+    onUpdate: function (state) {
+      var key = state.order.map(function (d) { return d.trap; }).join();
+      if (key === shown) return;
+      shown = key;
+      orderList.innerHTML = state.order.map(function (d) { return '<li>' + badge(d.trap) + '</li>'; }).join('');
+    },
+    onFinish: function (order) {
+      var body = results.querySelector('tbody');
+      body.textContent = '';
+      order.forEach(function (id, i) {
+        var dog = dogs.filter(function (d) { return d.id === id; })[0];
+        var row = body.insertRow();
+        row.insertCell().textContent = i + 1;
+        row.insertCell().innerHTML = badge(dog.trap);
+        row.insertCell().textContent = dog.name;
+        [result.finishTimes[i].toFixed(2) + 's', result.margins[i]].forEach(function (text) {
+          var cell = row.insertCell();
+          cell.className = 'num';
+          cell.textContent = text;
+        });
+      });
+      results.hidden = false;
+      button.disabled = false;
+      button.textContent = 'Race again';
+    }
+  });
+
+  button.addEventListener('click', function () {
+    button.disabled = true;
+    button.textContent = 'Running';
+    results.hidden = true;
+    // The seed decides the result. The same seed always gives the same race.
+    var seed = 'race-' + Date.now() + '-' + Math.random();
+    result = SimulationEngine.simulateRace(seed, dogs, 'NORMAL');
+    race.start(result);
+  });
+</script>
+</body>
+</html>
