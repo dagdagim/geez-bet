@@ -9,13 +9,14 @@ export function parseStake(text: string) {
   return /^\d{1,6}(\.\d{1,2})?$/.test(text.trim()) ? Math.round(Number(text) * 100) : null;
 }
 
-export const CONDITION = { FAST: 'Fast', NORMAL: 'Normal', WET: 'Wet', HEAVY: 'Heavy' };
 export const ROLE = { player: 'Player', admin: 'Admin' };
 export const METHOD = { telebirr: 'Telebirr', cbe: 'CBE' };
 export const TICKET_STATE = {
   WON: 'To pay', REFUND: 'To refund', LOST: 'Lost', PAID: 'Paid', CANCELLED: 'Cancelled', RUNNING: 'Open',
 };
-export const BET_TYPE = { WIN: 'Win', PLACE: 'Place', QUINELLA: 'Quinella', EXACTA: 'Exacta' };
+export const BET_TYPE = {
+  WIN: 'Win', PLACE: 'Place', SHOW: 'Show', QUINELLA: 'Quinella', EXACTA: 'Exacta', TRIFECTA: 'Trifecta',
+};
 
 export function raceTime(ms: number) {
   const day = new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });

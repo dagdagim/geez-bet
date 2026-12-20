@@ -1,21 +1,25 @@
-// What the race page is allowed to show at a given moment.
-import { getRaces, listBets, voidRaces, type Bet } from './betting.ts';
+// What the race and Keno pages are allowed to show at a given moment.
+import { drawBets, getRaces, raceBets, voidRaces, type KenoBet, type RaceBet } from './betting.ts';
 import type { Queries } from './db.ts';
 import { getHouse } from './house.ts';
-import {
-  RACE_SECONDS, raceNumber, type Condition, type PairPrice, type RaceResult, type Runner, type Schedule,
-} from './racing.ts';
+import { getDraws, getKenoRules, voidDraws } from './keno.ts';
+import { drawIdAt, drawNumber, drawSchedule } from './keno-rules.ts';
+import type { PairPrice, RaceResult, Runner, Schedule } from './racing.ts';
 import { raceIdAt, scheduleOf } from './schedule.ts';
+import { raceName, SPORTS, type Condition, type Sport } from './sports.ts';
 
 export type PublicRunner = Omit<Runner, 'chance'>;
 export type Room = Schedule & {
   now: number;
+  sport: Sport;
   id: number;
-  number: number;
+  /** Such as “Horse race 12”. */
+  name: string;
   condition: Condition;
   runners: PublicRunner[];
   quinella: PairPrice[];
   exacta: PairPrice[];
+  trifecta?: number[];
   hash: string;
   seconds: number;
   /** Null until the race starts, so nobody can see it while betting is possible. */
@@ -27,16 +31,16 @@ export type Room = Schedule & {
   betting: boolean;
   stakes: { min: number; max: number };
   /** The race before this one. */
-  last: { id: number; number: number; void: boolean; winner: { trap: number; name: string }; bets: Bet[] };
+  last: { id: number; void: boolean; winner: { trap: number; name: string }; bets: RaceBet[] };
   user: { balance: number } | null;
-  bets: Bet[];
+  bets: RaceBet[];
 };
 
 /** Null while racing is paused. */
 export async function buildRoom(
-  db: Queries, user: { id: number; balance: number } | null, now: number,
+  db: Queries, sport: Sport, user: { id: number; balance: number } | null, now: number,
 ): Promise<Room | null> {
-  const id = await raceIdAt(db, now);
+  const id = await raceIdAt(db, sport, now);
   if (id === null) return null;
   const house = await getHouse(db);
   const races = await getRaces(db, [id, id - 1]);
@@ -49,14 +53,16 @@ export async function buildRoom(
   return {
     ...schedule,
     now,
+    sport,
     id,
-    number: raceNumber(id),
+    name: raceName(id),
     condition: race.condition,
     runners: race.runners.map(({ chance: _, ...runner }) => runner),
     quinella: race.quinella,
     exacta: race.exacta,
+    trifecta: race.trifecta,
     hash: race.hash,
-    seconds: RACE_SECONDS,
+    seconds: SPORTS[sport].seconds,
     result: now >= schedule.startsAt && !cancelled ? race.result : null,
     settled: now >= schedule.settlesAt,
     void: cancelled,
@@ -64,12 +70,64 @@ export async function buildRoom(
     stakes: { min: house.minStake, max: house.maxStake },
     last: {
       id: before.id,
-      number: raceNumber(before.id),
       void: voids.has(before.id),
       winner: { trap: winner.trap, name: winner.name },
-      bets: user ? await listBets(db, user.id, before.id) : [],
+      bets: user ? await raceBets(db, user.id, before.id) : [],
     },
     user: user && { balance: user.balance },
-    bets: user ? await listBets(db, user.id, id) : [],
+    bets: user ? await raceBets(db, user.id, id) : [],
+  };
+}
+
+const SHOWN_BEFORE = 5;
+
+export type KenoRoom = Schedule & {
+  now: number;
+  id: number;
+  number: number;
+  /** What each bet pays. See payTable in lib/keno-rules.ts. */
+  pays: number[][];
+  hash: string;
+  /** In the order they come out. Null until the draw starts. */
+  result: number[] | null;
+  settled: boolean;
+  void: boolean;
+  betting: boolean;
+  stakes: { min: number; max: number };
+  /** The draws before this one, latest first. */
+  before: { id: number; number: number; void: boolean; numbers: number[] }[];
+  user: { balance: number } | null;
+  bets: KenoBet[];
+  /** Bets on the draw before this one. */
+  lastBets: KenoBet[];
+};
+
+export async function buildKeno(db: Queries, user: { id: number; balance: number } | null, now: number): Promise<KenoRoom> {
+  const id = drawIdAt(now);
+  const house = await getHouse(db);
+  const rules = await getKenoRules(db);
+  const ids = Array.from({ length: SHOWN_BEFORE + 1 }, (_, i) => id - i);
+  const draws = await getDraws(db, ids);
+  const voids = await voidDraws(db, ids);
+  const draw = draws.get(id)!;
+  const schedule = drawSchedule(id);
+  return {
+    ...schedule,
+    now,
+    id,
+    number: drawNumber(id),
+    pays: draw.pays,
+    hash: draw.hash,
+    result: now >= schedule.startsAt && !voids.has(id) ? draw.numbers : null,
+    settled: now >= schedule.settlesAt,
+    void: voids.has(id),
+    betting: house.betting && rules.open,
+    stakes: { min: house.minStake, max: rules.maxStake },
+    before: ids.slice(1).map((id) => ({
+      id, number: drawNumber(id), void: voids.has(id), numbers: draws.get(id)!.numbers.toSorted((a, b) => a - b),
+    })),
+    user: user && { balance: user.balance },
+    bets: user ? await drawBets(db, user.id, id) : [],
+    lastBets: user ? await drawBets(db, user.id, id - 1) : [],
   };
 }

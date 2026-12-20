@@ -185,6 +185,15 @@ html:has(.stage) { overflow: hidden; }
 .trap-5 { background: #f07a13; color: #141c2e; }
 .trap-6 { background: repeating-linear-gradient(90deg, #1b1d22 0 4px, #fff 4px 8px); color: #b81620; box-shadow: inset 0 0 0 1px #1b1d22; }
 .trap-6 b { display: grid; place-items: center; width: 68%; height: 68%; border-radius: 50%; background: #fff; }
+/* Horses: the saddle cloth colours used at American tracks */
+.cloth-1 { background: #d3202b; color: #fff; }
+.cloth-2 { background: #fff; color: #141c2e; box-shadow: inset 0 0 0 1px #8b96ab; }
+.cloth-3 { background: #1d56b8; color: #fff; }
+.cloth-4 { background: #ffd42a; color: #141c2e; }
+.cloth-5 { background: #0f7a3d; color: #fff; }
+.cloth-6 { background: #1b1d22; color: #ffd42a; box-shadow: inset 0 0 0 1px #59616d; }
+.cloth-7 { background: #f07a13; color: #141c2e; }
+.cloth-8 { background: #f49ac0; color: #141c2e; }
 .trap-list { display: flex; gap: 4px; padding: 0; list-style: none; }
 .trap-list li { display: flex; }
 
@@ -192,7 +201,7 @@ html:has(.stage) { overflow: hidden; }
 .card-head {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 6px;
 }
-.switch { display: flex; padding: 3px; border-radius: var(--radius); background: var(--page); }
+.switch { display: flex; flex-wrap: wrap; padding: 3px; border-radius: var(--radius); background: var(--page); }
 .switch button {
   min-height: 44px; padding: 0 14px; border: 0; border-radius: 6px; background: none; font-weight: 600;
   color: var(--muted);
@@ -219,7 +228,7 @@ button.odds:hover:not(:disabled) { border-color: var(--ink); }
 .pair-odds th, .pair-odds td { width: auto; padding: 6px 4px; text-align: center; }
 .pair-odds td { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pair-odds thead td { border: 0; }
-/* On a screen on the wall everything fits at once: dogs on the left, pairs beside them. */
+/* On a screen on the wall everything fits at once: runners on the left, pairs beside them. */
 @media (min-width: 1500px) {
   body:has(.pair-odds) .wrap { max-width: 1780px; }
   .room-main:has(.pair-odds) { grid-template-columns: minmax(0, 1fr) 500px; align-items: start; }
@@ -305,6 +314,117 @@ button.odds:hover:not(:disabled) { border-color: var(--ink); }
 .answer-body { padding: 16px 24px 0; }
 .answer-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 18px 24px 22px; }
 
+/* Keno */
+.balls { display: flex; flex-wrap: wrap; gap: 4px; }
+.ball {
+  display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 5px; border-radius: 15px; background: var(--page);
+  font-weight: 700; font-size: 15px; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.ball-hit { background: var(--good); color: #fff; }
+.keno-board { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
+.keno-cell {
+  display: grid; place-items: center; min-height: 46px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--sunken); color: var(--ink); font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums;
+  transition: background-color 150ms, border-color 150ms;
+}
+button.keno-cell:hover:not(:disabled) { border-color: var(--ink); }
+button.keno-cell:disabled { color: var(--muted); }
+.keno-cell[aria-pressed='true'] { background: var(--accent); border-color: var(--accent-strong); }
+.keno-drawn { background: var(--night); border-color: var(--night); color: #fff; }
+.keno-pays th, .keno-pays td { padding: 7px 8px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.keno-pays td { font-weight: 600; }
+.keno-pays thead td { border: 0; }
+.keno-pays thead th[colspan] { text-align: center; }
+/* On a screen on the wall, the board and what it pays are side by side. */
+@media (min-width: 1500px) {
+  body:has(.keno-watch) .wrap { max-width: 1780px; }
+  .keno-watch .room-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+  .keno-watch .fingerprint { grid-column: 1 / -1; }
+  .keno-watch .keno-cell { min-height: 68px; font-size: 26px; }
+  .keno-watch .keno-pays th, .keno-watch .keno-pays td { padding-block: 13px; }
+}
+.slip-now { box-shadow: inset 4px 0 var(--accent); padding-left: 12px !important; }
+.keno-stage { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(260px, 27vw); gap: 16px 24px; padding: 16px 24px 24px; color: #fff; }
+.keno-stage header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.keno-controls { display: flex; gap: 8px; }
+.keno-controls button {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--night-line);
+  border-radius: var(--radius); background: none; color: #fff;
+}
+.keno-controls button:hover { background: var(--night-line); }
+.keno-stage .keno-board { grid-template-rows: repeat(8, minmax(0, 1fr)); gap: clamp(4px, 0.8vw, 10px); }
+.keno-stage .keno-cell {
+  min-height: 0; border: 2px solid transparent; background: #22335a; color: #a9b8d6; font: 700 clamp(18px, 3.4vw, 54px)/1 var(--font-display), sans-serif;
+}
+.keno-stage .keno-picked { border-color: #fff; }
+.keno-stage .keno-drawn { background: var(--accent); color: var(--ink); }
+.keno-stage .keno-new { animation: keno-pop 500ms ease-out; }
+.keno-side { display: grid; align-content: center; justify-items: center; gap: 24px; min-width: 0; }
+.keno-ball {
+  display: grid; place-items: center; width: min(22vw, 300px); aspect-ratio: 1; border-radius: 50%; background: var(--accent); color: var(--ink);
+  font: 700 min(13vw, 180px)/1 var(--font-display), sans-serif; animation: keno-pop 400ms ease-out;
+}
+.keno-wait { font: 700 clamp(28px, 3.6vw, 56px)/1.1 var(--font-display), sans-serif; text-align: center; text-wrap: balance; }
+.keno-side .stage-bets li { flex-wrap: wrap; justify-content: center; background: #22335a; }
+.keno-side .ball { background: #33446a; color: #fff; }
+.keno-side .ball-hit { background: var(--accent); color: var(--ink); }
+@keyframes keno-pop { from { transform: scale(0.6); opacity: 0.3; } }
+
+/* The cards that lead to the other games: small, side by side, the whole card pressable */
+.game-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; margin-top: 24px; }
+.game-card {
+  position: relative; display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); gap: 4px; min-height: 168px; padding: 18px 20px;
+  border-radius: 14px; overflow: hidden; color: #fff; text-decoration: none; isolation: isolate;
+  background: linear-gradient(135deg, var(--from) 0%, #121c33 78%); box-shadow: 0 1px 2px rgb(20 28 46 / 0.2);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+.game-card::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(120% 90% at 100% 100%, rgb(255 255 255 / 0.12), transparent 60%);
+}
+.game-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgb(20 28 46 / 0.28), inset 0 0 0 2px var(--accent); }
+.game-card:focus-visible { outline-color: var(--accent); }
+.game-card-dogs { --from: #6b4a2c; }
+.game-card-horses { --from: #1f5a3a; }
+.game-card-keno { --from: #4b3590; }
+.game-art {
+  position: absolute; right: -8px; bottom: 50px; z-index: -1; display: flex; gap: 6px; pointer-events: none;
+  transition: transform 260ms ease;
+}
+.game-card:hover .game-art { transform: translateX(-6px); }
+.game-art img { display: block; width: auto; height: 104px; filter: drop-shadow(0 6px 6px rgb(0 0 0 / 0.45)); }
+.game-card-dogs .game-art { right: 10px; }
+.game-card-dogs .game-art img { height: 84px; }
+.game-card-keno .game-art { right: 18px; bottom: 60px; }
+.game-ball {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--ink);
+  font: 700 19px/1 var(--font-display), sans-serif; background: radial-gradient(circle at 35% 30%, #fff3b8, var(--accent) 45%, #d99a00);
+  box-shadow: 0 4px 8px rgb(0 0 0 / 0.35);
+}
+.game-ball:nth-child(2) { transform: translateY(-14px); }
+.game-text { display: grid; align-content: start; gap: 2px; max-width: 62%; color: #d6deee; font-size: 15px; line-height: 1.35; }
+.game-text strong { font: 700 24px/1.1 var(--font-display), sans-serif; color: #fff; }
+.game-foot { grid-row: 3; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.game-time { font-size: 14px; color: #d6deee; font-variant-numeric: tabular-nums; }
+.game-time strong { margin-left: 2px; font: 700 20px/1 var(--font-display), sans-serif; color: var(--accent); }
+.game-badge { padding: 4px 10px; border-radius: 999px; background: rgb(255 255 255 / 0.14); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.game-go {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-left: auto; padding: 0 14px; border-radius: var(--radius);
+  background: var(--accent); color: var(--ink); font-weight: 700; white-space: nowrap;
+}
+.game-request { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-bottom: 16px; box-shadow: inset 5px 0 var(--accent); }
+.game-request > div { display: grid; gap: 4px; flex: 1 1 320px; }
+@media (max-width: 600px) {
+  .game-card { min-height: 150px; padding: 16px; }
+  .game-text { max-width: 58%; font-size: 14px; }
+  .game-text strong { font-size: 21px; }
+  .game-art img { height: 76px; }
+  .game-card-dogs .game-art img { height: 60px; }
+  .game-card-keno .game-art { right: 12px; bottom: 58px; gap: 4px; }
+  .game-ball { width: 34px; height: 34px; font-size: 15px; }
+}
+.game-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+
 /* The printed ticket, black on white and as wide as the paper */
 .paper { display: none; }
 @media print {
@@ -321,6 +441,7 @@ button.odds:hover:not(:disabled) { border-color: var(--ink); }
   .paper-name { font-size: 17pt; font-weight: 700; }
   .paper-copy { font-weight: 700; border: 1px solid #000; }
   .paper-race { font-size: 14pt; font-weight: 700; }
+  .paper-numbers { display: flex; flex-wrap: wrap; gap: 1mm 4mm; margin: 1mm 0; font-size: 16pt; font-weight: 700; }
   .paper-row { display: flex; flex-wrap: wrap; column-gap: 3mm; white-space: nowrap; }
   .paper-row span:last-child { margin-left: auto; }
   .paper-total { padding-top: 1.5mm; border-top: 1px solid #000; font-size: 13pt; font-weight: 700; }
@@ -354,6 +475,12 @@ button.odds:hover:not(:disabled) { border-color: var(--ink); }
 .count {
   position: relative; margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--bad); color: #fff; font-size: 14px; font-weight: 700;
 }
+.requests { padding: 0; list-style: none; }
+.requests li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 12px 0; border-top: 1px solid var(--line);
+}
+.requests li:first-child { border-top: 0; }
+.requests .sub { white-space: normal; }
 .payments { display: grid; gap: 20px; padding: 0; list-style: none; }
 .payments > li {
   display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 14px 20px; padding-top: 20px;
@@ -417,6 +544,12 @@ input[type='file']:not([type='checkbox']) { padding: 9px 12px; }
 @media (max-width: 900px) {
   .room { grid-template-columns: minmax(0, 1fr); }
   .room-side { position: static; }
+  /* The ticket comes right after the board, before what it pays. */
+  .keno-room .room-main { display: contents; }
+  .keno-room .room-main > :not(:first-child) { order: 1; }
+  .keno-stage { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); padding: 12px; }
+  .keno-side { min-height: 200px; gap: 12px; }
+  .keno-ball { width: 120px; font-size: 76px; }
   .slip-active {
     position: fixed; z-index: 10; inset: auto 0 0; border-radius: 14px 14px 0 0;
     padding-bottom: max(18px, env(safe-area-inset-bottom)); box-shadow: 0 -6px 24px rgb(20 28 46 / 0.28);
@@ -436,6 +569,9 @@ input[type='file']:not([type='checkbox']) { padding: 9px 12px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .keno-board { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+  .keno-cell { min-height: 44px; }
+  .keno-stage .keno-board { grid-template-rows: repeat(10, minmax(0, 1fr)); }
   .wrap { padding: 0 12px; }
   .site-header .wrap { padding-top: 10px; gap: 4px 12px; }
   nav { order: 3; width: 100%; overflow-x: auto; }
@@ -462,4 +598,4 @@ input[type='file']:not([type='checkbox']) { padding: 9px 12px; }
   .admin-nav { order: 0; }
   .payments > li { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } [data-sound] { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } [data-sound] { display: none !important; } }

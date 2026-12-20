@@ -5,9 +5,10 @@ import { BetList } from '@/components/BetList';
 import { listBets } from '@/lib/betting';
 import { getDb } from '@/lib/db';
 import { credits, raceTime } from '@/lib/format';
-import { raceNumber } from '@/lib/racing';
+import { drawNumber, drawSchedule } from '@/lib/keno-rules';
 import { schedulesOf } from '@/lib/schedule';
 import { currentUser } from '@/lib/session';
+import { raceName } from '@/lib/sports';
 
 export const metadata: Metadata = { title: 'My bets' };
 
@@ -36,9 +37,12 @@ export default async function BetsPage() {
           )}
           <BetList
             bets={bets}
-            raceLabel={(bet) => {
-              const label = `Race ${raceNumber(bet.raceId)}, ${raceTime(schedule(bet.raceId).startsAt)}`;
-              return bet.status === 'OPEN' ? label : <Link href={`/results/${bet.raceId}`}>{label}</Link>;
+            label={(bet) => {
+              const [name, at, page] = bet.type === 'KENO'
+                ? [`Keno ${drawNumber(bet.drawId)}`, drawSchedule(bet.drawId), `/results/keno/${bet.drawId}`]
+                : [raceName(bet.raceId), schedule(bet.raceId), `/results/${bet.raceId}`];
+              const label = `${name}, ${raceTime(at.startsAt)}`;
+              return bet.status === 'OPEN' ? label : <Link href={page}>{label}</Link>;
             }}
           />
         </>

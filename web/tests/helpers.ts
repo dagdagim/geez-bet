@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { openDatabase, type Connection, type Db } from '../lib/db.ts';
 import { saveHouse } from '../lib/house.ts';
-import type { Selection } from '../lib/racing.ts';
+import type { Selection } from '../lib/sports.ts';
 import { sellTicket } from '../lib/tickets.ts';
 
 export const START_BALANCE = 100_000;

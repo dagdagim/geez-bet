@@ -2,20 +2,23 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { callRace, voiceOf } from '@/lib/commentary';
-import clips from '@/lib/commentary-clips.json';
 import { planRace } from '@/lib/race-plan';
-import { createRaceSound, preloadSound, type RaceSound } from '@/lib/race-sound';
+import { CLIPS, createRaceSound, preloadSound, type RaceSound } from '@/lib/race-sound';
 import { createRaceView, preloadPictures, type RaceView } from '@/lib/race-view';
 import type { RaceResult } from '@/lib/racing';
+import { soundChoice } from '@/lib/sound';
+import type { Sport } from '@/lib/sports';
 import { Icon } from './Icon';
+import { SoundButton } from './SoundButton';
 import { Board, TrapList } from './Trap';
 
 type Runners = { trap: number; name: string }[];
 type Props = {
+  sport: Sport;
   raceId: number;
   runners: Runners;
   seconds: number;
-  /** Dogs wait in the traps until there is a result to run to. */
+  /** They wait in the traps until there is a result to run to. */
   result: RaceResult | null;
   /** Seconds since the traps opened on screen. Negative before that. */
   clock: () => number;
@@ -23,7 +26,7 @@ type Props = {
   run?: number;
   /** Crowd noise before and after the race too. */
   live?: boolean;
-  /** Fills whatever it is put in, with the dogs' names beside the running order. */
+  /** Fills whatever it is put in, with the names beside the running order. */
   full?: boolean;
   /** Above the running order. */
   heading?: React.ReactNode;
@@ -33,32 +36,22 @@ type Props = {
   children?: React.ReactNode;
 };
 
-const ZOOMS = [1, 1.3, 1.65, 2.1];
-
-// The sound choice is kept in the browser and shared by every track on the page.
-const listeners = new Set<() => void>();
-const soundChoice = {
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  },
-  read: () => localStorage.getItem('sound') !== 'off',
-  set(on: boolean) {
-    localStorage.setItem('sound', on ? 'on' : 'off');
-    listeners.forEach((listener) => listener());
-  },
+const LOOKS_LIKE: Record<Sport, string> = {
+  dogs: 'Six greyhounds racing on a floodlit sand track',
+  horses: 'Eight horses and jockeys racing on floodlit grass',
 };
+const ZOOMS = [1, 1.3, 1.65, 2.1];
 
 const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Fetches the pictures and recordings for a race that is about to be shown. */
-export function prepareRace(runners: Runners) {
-  preloadPictures();
-  if (soundChoice.read() && !lessMotion()) preloadSound(runners.map((r) => voiceOf(r, clips)));
+export function prepareRace(sport: Sport, runners: Runners) {
+  preloadPictures(sport);
+  if (soundChoice.read() && !lessMotion()) preloadSound(sport, runners.map((r) => voiceOf(sport, r, CLIPS[sport])));
 }
 
 export function RaceTrack({
-  raceId, runners, seconds, result, clock, run = 0, live = false, full = false, heading, controls, children,
+  sport, raceId, runners, seconds, result, clock, run = 0, live = false, full = false, heading, controls, children,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<RaceView>(null);
@@ -76,6 +69,7 @@ export function RaceTrack({
     const now = () => time.current();
     const still = lessMotion();
     view.current = createRaceView(canvas.current!, {
+      sport,
       traps: runners.map((r) => r.trap),
       seconds,
       clock: now,
@@ -89,7 +83,8 @@ export function RaceTrack({
     // With nothing moving on screen, the race is not called either.
     if (!still) {
       sound.current = createRaceSound({
-        names: runners.map((r) => voiceOf(r, clips)),
+        sport,
+        names: runners.map((r) => voiceOf(sport, r, CLIPS[sport])),
         muted: !soundChoice.read(),
         clock: now,
         ambient: live,
@@ -110,8 +105,9 @@ export function RaceTrack({
   const started = result !== null;
   useEffect(() => {
     if (!result) return;
-    const race = planRace(result, seconds);
-    lines.current = callRace(race, new Map(runners.map((r) => [r.trap, voiceOf(r, clips)])), clips);
+    const race = planRace(sport, result, seconds);
+    const clips = CLIPS[sport];
+    lines.current = callRace(race, new Map(runners.map((r) => [r.trap, voiceOf(sport, r, clips)])), clips);
     view.current?.setResult(result);
     sound.current?.setRace(lines.current, seconds, race.last);
   }, [raceId, run, started, seconds, live]);
@@ -122,15 +118,15 @@ export function RaceTrack({
 
   return (
     <div className={full ? 'track track-full' : 'track'}>
-      <canvas ref={canvas} role="img" aria-label="Six greyhounds racing on a floodlit sand track" />
+      <canvas ref={canvas} role="img" aria-label={LOOKS_LIKE[sport]} />
       <div className="track-info">
         {heading}
         {order.length > 0 && (
           <div className="track-order">
             {full ? (
-              <Board order={order} names={new Map(runners.map((r) => [r.trap, r.name]))} />
+              <Board order={order} sport={sport} names={new Map(runners.map((r) => [r.trap, r.name]))} />
             ) : (
-              <TrapList order={order} label="Running order, leader first" />
+              <TrapList order={order} sport={sport} label="Running order, leader first" />
             )}
           </div>
         )}
@@ -151,17 +147,7 @@ export function RaceTrack({
         >
           <Icon d="M5 12h14M12 5v14" />
         </button>
-        <button
-          type="button" data-sound aria-label="Sound" aria-pressed={audible}
-          title={audible ? 'Turn sound off' : 'Turn sound on'}
-          onClick={() => {
-            // Sound can be wanted but still held back by the browser. The click itself sets it free.
-            soundChoice.set(!audible);
-            if (!audible) sound.current?.setMuted(false);
-          }}
-        >
-          <Icon d={audible ? 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' : 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5'} />
-        </button>
+        <SoundButton audible={audible} onUnlock={() => sound.current?.setMuted(false)} />
         {controls}
       </div>
     </div>

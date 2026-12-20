@@ -2,15 +2,18 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
-import type { Room } from '@/lib/room';
+import type { Schedule } from '@/lib/racing';
 
 /** How often an open page looks for changes made by an admin, such as a void race or a notice. */
 const LOOK_AGAIN = 15_000;
 /** Asking again throws away an answer that is still on its way, so a slow one gets this long. */
 const GIVE_UP = 10_000;
 
-/** The server's time, ticking locally. Asks for new data when a race changes phase. */
-export function useServerClock(room: Room) {
+/** A race or a Keno draw, as the server last told it. */
+type Timed = Schedule & { now: number; settled: boolean; void: boolean; result: unknown };
+
+/** The server's time, ticking locally. Asks for new data when a race or draw changes phase. */
+export function useServerClock(room: Timed) {
   const router = useRouter();
   const offset = useRef(-Infinity);
   const asked = useRef(0);

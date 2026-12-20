@@ -1,0 +1,14 @@
+import Link from 'next/link';
+import type { Sport } from '@/lib/sports';
+
+const TABS = [['dogs', '/results', 'Dog races'], ['horses', '/results/horses', 'Horse races'], ['keno', '/results/keno', 'Keno']];
+
+export function ResultTabs({ game }: { game: Sport | 'keno' }) {
+  return (
+    <nav className="tabs" aria-label="Game">
+      {TABS.map(([key, href, label]) => (
+        <Link key={key} href={href} aria-current={game === key ? 'page' : undefined}>{label}</Link>
+      ))}
+    </nav>
+  );
+}

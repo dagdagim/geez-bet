@@ -1,12 +1,16 @@
 'use server';
 
 import { refresh } from 'next/cache';
+import { after } from 'next/server';
+import type { FormState } from '@/app/actions';
 import { BetError } from '@/lib/betting';
 import { getDb, type Db } from '@/lib/db';
 import { BET_TYPE, parseStake } from '@/lib/format';
-import type { Selection } from '@/lib/racing';
+import { askFor } from '@/lib/game-access';
 import { requirePlayer } from '@/lib/session';
-import { cancelTicket, findTicket, payTicket, sellTicket, type Ticket } from '@/lib/tickets';
+import type { Selection } from '@/lib/sports';
+import { showRequest } from '@/lib/telegram';
+import { cancelTicket, findTicket, payTicket, sellKeno, sellTicket, type Ticket } from '@/lib/tickets';
 
 export type TicketReply = { ticket?: Ticket; error?: string };
 
@@ -22,17 +26,46 @@ async function reply(work: (db: Db, userId: number) => Promise<Ticket>): Promise
   }
 }
 
+function readStake(stake: unknown) {
+  const cents = parseStake(String(stake));
+  if (cents === null) throw new BetError('Enter each stake as a number, such as 10 or 2.50.');
+  return cents;
+}
+
 /** `lines` comes from the browser, so nothing in it is trusted. The odds are always the server's own. */
 export async function sell(raceId: number, lines: (Selection & { stake: string })[]) {
   return reply((db, userId) => {
-    const bets = lines.map(({ type, first, second, stake }) => {
-      const cents = parseStake(String(stake));
-      if (cents === null) throw new BetError('Enter each stake as a number, such as 10 or 2.50.');
-      if (!Object.hasOwn(BET_TYPE, type)) throw new BetError('Pick a dog first.');
-      return { type, first: Number(first), second: second === null ? null : Number(second), stake: cents };
+    const bets = lines.map(({ type, first, second, third, stake }) => {
+      if (!Object.hasOwn(BET_TYPE, type)) throw new BetError('Pick a bet first.');
+      const other = (n: unknown) => (n == null ? null : Number(n));
+      return { type, first: Number(first), second: other(second), third: other(third), stake: readStake(stake) };
     });
     return sellTicket(db, userId, Number(raceId), bets, Date.now());
   });
+}
+
+/** The same for Keno. */
+export async function sellNumbers(drawId: number, lines: { picks: number[]; stake: string }[]) {
+  return reply((db, userId) => {
+    const bets = lines.map(({ picks, stake }) => ({ picks: [...picks].map(Number), stake: readStake(stake) }));
+    return sellKeno(db, userId, Number(drawId), bets, Date.now());
+  });
+}
+
+/** Asks the admin for leave to sell the games ticked on the form. */
+export async function applyFor(_: FormState, form: FormData): Promise<FormState> {
+  const { id } = await requirePlayer();
+  const db = await getDb();
+  try {
+    const asked = await askFor(db, id, form.getAll('game'), Date.now());
+    after(async () => { // the player doesn't wait for Telegram
+      for (const game of asked) await showRequest(db, id, game);
+    });
+  } catch (error) {
+    if (!(error instanceof BetError)) throw error;
+  }
+  refresh(); // the page itself says where the request stands
+  return {};
 }
 
 export async function check(code: string) {

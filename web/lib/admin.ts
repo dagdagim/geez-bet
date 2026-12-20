@@ -6,8 +6,13 @@ import type { Db, Queries } from './db.ts';
 import { CREDITS_PER_BIRR, isUsed, readReference } from './deposits.ts';
 import { credits, METHOD, startOfDay, zoneOffset } from './format.ts';
 import { getHouse, saveHouse, type House } from './house.ts';
-import { FIELD, raceNumber, type Dog, type Rules } from './racing.ts';
+import { getDraw, getKenoRules, keepDraw, saveKenoRules, voidDraws, type KenoRules } from './keno.ts';
+import { requestOf, rightsOf } from './game-access.ts';
+import { GAMES, type Access, type Game, type Rights } from './games.ts';
+import { drawIdAt, drawNumber, drawSchedule } from './keno-rules.ts';
+import type { Animal, Margins, Rules } from './racing.ts';
 import { changeRules, nextRules, raceIdAt, scheduleOf } from './schedule.ts';
+import { raceName, sportOf, SIZE, SPORTS, type BetType, type Sport } from './sports.ts';
 
 /** A change that can't be made, with a reason the admin can act on. */
 export class AdminError extends Error {}
@@ -60,13 +65,13 @@ export async function overview(db: Db, now: number) {
   };
 }
 
-/** The race on now, with what has been bet on each dog. The result is left out, for admins too. */
-export async function raceBook(db: Queries, now: number) {
-  const id = await raceIdAt(db, now);
+/** The race on now, with what has been bet on each runner. The result is left out, for admins too. */
+export async function raceBook(db: Queries, sport: Sport, now: number) {
+  const id = await raceIdAt(db, sport, now);
   if (id === null) return null;
   const race = await getRace(db, id);
   const bets = await db.all("SELECT type, first, stake, odds FROM bets WHERE race_id = $1 AND status <> 'VOID'", id);
-  const total = (type: string, trap?: number) => {
+  const total = (type: BetType, trap?: number) => {
     const some = bets.filter((b) => b.type === type && (trap === undefined || b.first === trap));
     return {
       staked: some.reduce((sum, b) => sum + Number(b.stake), 0),
@@ -75,33 +80,35 @@ export async function raceBook(db: Queries, now: number) {
   };
   return {
     id,
-    number: raceNumber(id),
+    name: raceName(id),
     schedule: await scheduleOf(db, id),
     void: await isVoid(db, id),
     bets: bets.length,
     staked: bets.reduce((sum, b) => sum + Number(b.stake), 0),
     runners: race.runners.map((r) => ({
-      trap: r.trap, name: r.name, winOdds: r.win, placeOdds: r.place,
-      win: total('WIN', r.trap), place: total('PLACE', r.trap),
+      trap: r.trap, name: r.name,
+      bets: [['WIN', r.win] as const, ['PLACE', r.place] as const, ['SHOW', r.show] as const].flatMap(([type, odds]) =>
+        (odds === undefined ? [] : [{ type, odds, ...total(type, r.trap) }])),
     })),
-    quinella: total('QUINELLA'),
-    exacta: total('EXACTA'),
+    /** On two or three runners. */
+    exotic: SPORTS[sport].bets.filter((type) => SIZE[type] > 1).map((type) => ({ type, ...total(type) })),
   };
 }
 
 // ------------------------------------------------------------------ races
 
-export async function setPaused(db: Db, admin: Admin, now: number, paused: boolean) {
+export async function setPaused(db: Db, admin: Admin, now: number, sport: Sport, paused: boolean) {
   return act(db, admin, now, async (db) => {
-    await changeRules(db, now, { paused });
-    return paused ? 'Paused racing after the current race.' : 'Started racing again.';
+    await changeRules(db, sport, now, { paused });
+    const { One } = SPORTS[sport];
+    return paused ? `Paused ${One.toLowerCase()} racing after the current race.` : `Started ${One.toLowerCase()} racing again.`;
   });
 }
 
 /** Cancels the race on now and returns every stake. Not possible once bets have been paid. */
 export async function voidRace(db: Db, admin: Admin, now: number, raceId: number) {
   return act(db, admin, now, async (db) => {
-    if (raceId !== await raceIdAt(db, now) || now >= (await scheduleOf(db, raceId)).settlesAt) {
+    if (raceId !== await raceIdAt(db, sportOf(raceId), now) || now >= (await scheduleOf(db, raceId)).settlesAt) {
       throw new AdminError('That race has already finished, so it can’t be made void.');
     }
     if (await isVoid(db, raceId)) throw new AdminError('That race is already void.');
@@ -109,12 +116,89 @@ export async function voidRace(db: Db, admin: Admin, now: number, raceId: number
     await db.run('UPDATE races SET void = true WHERE id = $1', raceId);
     const bets = await openBets(db, 'race_id', raceId);
     const total = await refund(db, bets);
-    return `Made race ${raceNumber(raceId)} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
+    return `Made ${raceName(raceId).toLowerCase()} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
   });
 }
 
+// ------------------------------------------------------------------ keno
+
+/** The draw on now with what has been bet on it, and what Keno has earned. The numbers are left out, for admins too. */
+export async function kenoBook(db: Db, now: number) {
+  await settleBets(db, now);
+  const id = drawIdAt(now);
+  const bets = (await db.get(
+    "SELECT count(*) AS bets, coalesce(sum(stake), 0) AS staked FROM bets WHERE draw_id = $1 AND status <> 'VOID'", id,
+  ))!;
+  const money = async (since: number) => readMoney(
+    (await db.get(`SELECT ${MONEY} FROM bets WHERE type = 'KENO' AND status IN ('WON', 'LOST') AND placed_at >= $1`, since))!,
+  );
+  return {
+    id,
+    number: drawNumber(id),
+    schedule: drawSchedule(id),
+    void: (await voidDraws(db, [id])).has(id),
+    bets: Number(bets.bets),
+    staked: Number(bets.staked),
+    today: await money(startOfDay(now)),
+    all: await money(0),
+  };
+}
+
+/** Cancels the draw on now and returns every stake. Not possible once bets have been paid. */
+export async function voidDraw(db: Db, admin: Admin, now: number, drawId: number) {
+  return act(db, admin, now, async (db) => {
+    if (drawId !== drawIdAt(now) || now >= drawSchedule(drawId).settlesAt) {
+      throw new AdminError('That draw has already finished, so it can’t be made void.');
+    }
+    if ((await voidDraws(db, [drawId])).has(drawId)) throw new AdminError('That draw is already void.');
+    await keepDraw(db, await getDraw(db, drawId));
+    await db.run('UPDATE draws SET void = true WHERE id = $1', drawId);
+    const bets = await openBets(db, 'draw_id', drawId);
+    const total = await refund(db, bets);
+    return `Made Keno draw ${drawNumber(drawId)} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
+  });
+}
+
+export async function setKeno(db: Db, admin: Admin, now: number, rules: KenoRules) {
+  const { open, share, maxStake } = rules;
+  if (!Number.isFinite(share) || share < 5 || share > 50) throw new AdminError('The house’s share must be from 5 to 50 percent.');
+  if (!Number.isSafeInteger(maxStake) || maxStake > 99_999_999) throw new AdminError('Enter the largest stake as a number, such as 100.');
+  return act(db, admin, now, async (db) => {
+    if (maxStake < (await getHouse(db)).minStake) throw new AdminError('The largest stake can’t be below the smallest one on the Settings page.');
+    const before = await getKenoRules(db);
+    if (before.open === open && before.share === share && before.maxStake === maxStake) throw new AdminError('Nothing has changed.');
+    await keepDraw(db, await getDraw(db, drawIdAt(now))); // what it pays never changes while people are betting on it
+    await saveKenoRules(db, { open, share, maxStake });
+    return `Set Keno to ${open ? 'on' : 'off'}, the house’s share to ${share}% and the largest stake to ${credits(maxStake)}.`;
+  });
+}
+
+/** Lets a place sell a game, or stops it. With `asked`, only if the place is still waiting for an answer. */
+export async function setAccess(
+  db: Db, admin: Admin, now: number, id: number, game: Game, allowed: boolean, asked = false,
+) {
+  return act(db, admin, now, async (db) => {
+    if (!Object.hasOwn(GAMES, game)) throw new AdminError('There is no such game.');
+    const place = await requestOf(db, id, game);
+    if (!place) throw new AdminError('That player no longer exists.');
+    if (asked && place.access !== 'ASKED') throw new AdminError('That request has already been approved or refused.');
+    const access: Access = allowed ? 'ALLOWED' : 'REFUSED';
+    if (place.access === access) throw new AdminError('Nothing has changed.');
+    await db.run(
+      `INSERT INTO game_access (user_id, game, access) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, game) DO UPDATE SET access = excluded.access`,
+      id, game, access,
+    );
+    const name = GAMES[game].inText;
+    if (allowed) return `Approved ${place.name} for ${name}.`;
+    return place.access === 'ASKED' ? `Refused ${name} for ${place.name}.` : `Stopped ${name} for ${place.name}.`;
+  });
+}
+
+// ------------------------------------------------------------------ bets and timing
+
 export async function voidBet(db: Db, admin: Admin, now: number, betId: number) {
-  await settleBets(db, now); // so that a bet on a finished race is paid, not refunded
+  await settleBets(db, now); // so that a bet on a finished race or draw is paid, not refunded
   return act(db, admin, now, async (db) => {
     const bets = await openBets(db, 'id', betId);
     if (bets.length === 0) throw new AdminError('Only open bets can be refunded. This one is finished.');
@@ -125,46 +209,53 @@ export async function voidBet(db: Db, admin: Admin, now: number, betId: number) 
 
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`;
 
-export async function setRules(db: Db, admin: Admin, now: number, change: Omit<Rules, 'dogs'>) {
-  const { betting, results, margins } = change;
+/** Margins that are left out, as the sport has no such bet, stay as they are. */
+export async function setRules(
+  db: Db, admin: Admin, now: number, sport: Sport, change: Pick<Rules, 'betting' | 'results'> & { margins: Partial<Margins> },
+) {
+  const { betting, results } = change;
+  const margins = Object.entries(change.margins);
   const within = (value: number, low: number, high: number) => Number.isFinite(value) && value >= low && value <= high;
   if (!within(betting, 15_000, 3_600_000)) throw new AdminError('Betting time must be from 15 to 3,600 seconds.');
   if (!within(results, 8_500, 300_000)) throw new AdminError('Result time must be from 8.5 to 300 seconds.');
-  if (![margins.win, margins.place, margins.quinella, margins.exacta].every((m) => within(m, 0, 50))) {
+  if (!margins.every(([, margin]) => within(margin, 0, 50))) {
     throw new AdminError('Margins must be from 0 to 50 percent.');
   }
   return act(db, admin, now, async (db) => {
-    await changeRules(db, now, { betting, results, margins });
-    return `Set betting to ${betting / 1000}s, result to ${results / 1000}s, margins to ${margins.win}% win, ${margins.place}% place, ${margins.quinella}% quinella, ${margins.exacta}% exacta.`;
+    const before = (await nextRules(db, sport)).rules.margins;
+    await changeRules(db, sport, now, { betting, results, margins: { ...before, ...change.margins } });
+    return `${SPORTS[sport].title}: set betting to ${betting / 1000}s, result to ${results / 1000}s, margins to ${
+      margins.map(([bet, margin]) => `${margin}% ${bet}`).join(', ')}.`;
   });
 }
 
-// ------------------------------------------------------------------ dogs
+// ------------------------------------------------------------------ dogs and horses
 
-/** Adds a dog, or changes the one called `name`. */
-export async function saveDog(db: Db, admin: Admin, now: number, name: string | null, dog: Dog) {
-  if (!/^[\p{L}\d][\p{L}\d '’-]{1,23}$/u.test(dog.name)) {
-    throw new AdminError('A dog’s name needs 2 to 24 letters, numbers, spaces, hyphens or apostrophes.');
+/** Adds a dog or a horse, or changes the one called `name`. */
+export async function saveAnimal(db: Db, admin: Admin, now: number, sport: Sport, name: string | null, animal: Animal) {
+  const { one, many, field, number } = SPORTS[sport];
+  if (!/^[\p{L}\d][\p{L}\d '’-]{1,23}$/u.test(animal.name)) {
+    throw new AdminError(`A ${one}’s name needs 2 to 24 letters, numbers, spaces, hyphens or apostrophes.`);
   }
-  for (const value of [dog.speed, dog.acceleration, dog.stamina, dog.consistency]) {
+  for (const value of [animal.speed, animal.acceleration, animal.stamina, animal.consistency]) {
     if (!Number.isInteger(value) || value < 50 || value > 100) throw new AdminError('Ratings must be whole numbers from 50 to 100.');
   }
-  if (!Number.isInteger(dog.trapPreference) || dog.trapPreference < 1 || dog.trapPreference > FIELD) {
-    throw new AdminError('The favourite trap must be from 1 to 6.');
+  if (!Number.isInteger(animal.trapPreference) || animal.trapPreference < 1 || animal.trapPreference > field) {
+    throw new AdminError(`The favourite ${number === 'Trap' ? 'trap' : 'gate'} must be from 1 to ${field}.`);
   }
   return act(db, admin, now, async (db) => {
-    const { dogs } = (await nextRules(db)).rules;
-    const at = name === null ? dogs.length : dogs.findIndex((d) => d.name === name);
-    if (at === -1) throw new AdminError('That dog is no longer in the kennel.');
-    if (dogs.some((d, i) => i !== at && d.name.toLowerCase() === dog.name.toLowerCase())) {
-      throw new AdminError('There is already a dog with that name.');
+    const { animals } = (await nextRules(db, sport)).rules;
+    const at = name === null ? animals.length : animals.findIndex((other) => other.name === name);
+    if (at === -1) throw new AdminError(`That ${one} is no longer there.`);
+    if (animals.some((other, i) => i !== at && other.name.toLowerCase() === animal.name.toLowerCase())) {
+      throw new AdminError(`There is already a ${one} with that name.`);
     }
-    const next = [...dogs];
-    next[at] = dog;
-    if (next.filter((d) => d.active).length < FIELD) throw new AdminError('At least 6 dogs must be racing.');
-    await changeRules(db, now, { dogs: next });
-    if (name === null) return `Added the dog ${dog.name}.`;
-    return `Changed the dog ${name}${dog.name === name ? '' : `, now called ${dog.name}`}. ${dog.active ? 'Racing' : 'Resting'}.`;
+    const next = [...animals];
+    next[at] = animal;
+    if (next.filter((other) => other.active).length < field) throw new AdminError(`At least ${field} ${many} must be racing.`);
+    await changeRules(db, sport, now, { animals: next });
+    if (name === null) return `Added the ${one} ${animal.name}.`;
+    return `Changed the ${one} ${name}${animal.name === name ? '' : `, now called ${animal.name}`}. ${animal.active ? 'Racing' : 'Resting'}.`;
   });
 }
 
@@ -207,12 +298,13 @@ export async function setHouse(db: Db, admin: Admin, now: number, change: Partia
 
 export type Player = {
   id: number; name: string; balance: number; phone: string | null; createdAt: number; role: Role; blocked: boolean; money: Money;
+  games: Rights;
 };
 
 const PLAYERS = `SELECT users.id, name, phone, balance, created_at, role, blocked,
   count(bets.id) AS bets, coalesce(sum(stake), 0) AS staked, coalesce(sum(paid), 0) AS paid
   FROM users LEFT JOIN bets ON bets.user_id = users.id AND bets.status IN ('WON', 'LOST')`;
-const readPlayer = (row: Record<string, unknown>): Player => ({
+const readPlayer = (row: Record<string, unknown>): Omit<Player, 'games'> => ({
   id: Number(row.id),
   name: String(row.name),
   phone: row.phone === null ? null : String(row.phone),
@@ -229,13 +321,13 @@ export async function listPlayers(db: Db, now: number, search: string, page: num
     `${PLAYERS} WHERE strpos(lower(name), lower($1)) > 0 GROUP BY users.id ORDER BY users.id DESC LIMIT $2 OFFSET $3`,
     search, PAGE, (page - 1) * PAGE,
   );
-  return rows.map(readPlayer);
+  return Promise.all(rows.map(async (row) => ({ ...readPlayer(row), games: await rightsOf(db, Number(row.id)) })));
 }
 
 export async function getPlayer(db: Db, now: number, id: number) {
   await settleBets(db, now);
   const row = await db.get(`${PLAYERS} WHERE users.id = $1 GROUP BY users.id`, id);
-  return row ? readPlayer(row) : null;
+  return row ? { ...readPlayer(row), games: await rightsOf(db, id) } : null;
 }
 
 async function nameOf(db: Queries, id: number) {

@@ -1,9 +1,13 @@
 import { barcode } from '@/lib/barcode';
 import { BET_TYPE, credits, decimal } from '@/lib/format';
 import { payout } from '@/lib/payout';
+import { runnersOf, sportOf, SPORTS } from '@/lib/sports';
 import type { Ticket } from '@/lib/tickets';
 
-const ORDER = { WIN: '', PLACE: '', QUINELLA: ' (any order)', EXACTA: ' (in this order)' };
+const ORDER = {
+  WIN: ' (first)', PLACE: ' (in the first 2)', SHOW: ' (in the first 3)',
+  QUINELLA: ' (any order)', EXACTA: ' (in this order)', TRIFECTA: ' (in this order)',
+};
 
 export const groupCode = (code: string) => code.replace(/(\d{4})(?=\d)/g, '$1 ');
 
@@ -16,23 +20,41 @@ export function TicketPaper({ ticket, copy, width }: { ticket: Ticket; copy: boo
     <div className="paper" style={{ width: `${width - 8}mm` }}>
       <p className="paper-name">GreyHouse</p>
       {copy && <p className="paper-copy">COPY</p>}
-      <p className="paper-race">Race {ticket.raceNumber}</p>
+      <p className="paper-race">{ticket.event}</p>
       <p>{ticket.starts}</p>
       <ul>
-        {ticket.bets.map((bet) => (
+        {ticket.bets.map((bet) => (bet.type === 'KENO' ? (
+          <li key={bet.id}>
+            <strong>{bet.picks.length} {bet.picks.length === 1 ? 'number' : 'numbers'}, {credits(bet.stake)} birr</strong>
+            <div className="paper-numbers">{bet.picks.map((n) => <span key={n}>{n}</span>)}</div>
+            {bet.pays.flatMap((odds, hits) => (odds > 0 ? [{ odds, hits }] : [])).reverse().map(({ odds, hits }) => (
+              <div key={hits} className="paper-row">
+                <span>{hits} right</span><span>wins {credits(payout(bet.stake, odds))} birr</span>
+              </div>
+            ))}
+          </li>
+        ) : (
           <li key={bet.id}>
             <strong>{BET_TYPE[bet.type]}{ORDER[bet.type]}</strong>
-            <div>Trap {bet.first}: {bet.firstName}</div>
-            {bet.second !== null && <div>{bet.type === 'EXACTA' ? 'then' : 'and'} Trap {bet.second}: {bet.secondName}</div>}
+            {runnersOf(bet).map((n, i) => (
+              <div key={n}>
+                {i > 0 && (bet.type === 'QUINELLA' ? 'and ' : 'then ')}{SPORTS[sportOf(bet.raceId)].number} {n}: {bet.names[i]}
+              </div>
+            ))}
             <div className="paper-row">
               <span>{credits(bet.stake)} at {decimal(bet.odds)}</span>
               <span>wins {credits(payout(bet.stake, bet.odds))} birr</span>
             </div>
           </li>
-        ))}
+        )))}
       </ul>
       <p className="paper-row paper-total"><span>Total stake</span><span>{credits(ticket.staked)} birr</span></p>
-      <p className="paper-row"><span>{ticket.bets.length > 1 ? 'Most you can win' : 'You can win'}</span><span>{credits(ticket.most)} birr</span></p>
+      {ticket.most !== null && (
+        <p className="paper-row">
+          <span>{ticket.bets.length > 1 || ticket.bets[0].type === 'KENO' ? 'Most you can win' : 'You can win'}</span>
+          <span>{credits(ticket.most)} birr</span>
+        </p>
+      )}
       <svg
         viewBox={`0 0 ${modules} 30`} preserveAspectRatio="none" shapeRendering="crispEdges" role="img"
         aria-label={`Barcode ${ticket.code}`} style={{ width: `${modules * module}mm`, height: '16mm' }}

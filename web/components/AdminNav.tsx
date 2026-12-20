@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const LINKS = [
-  ['/admin', 'Overview'], ['/admin/payments', 'Payments'], ['/admin/players', 'Accounts'], ['/admin/races', 'Races'],
-  ['/admin/dogs', 'Dogs'], ['/admin/bets', 'Bets'], ['/admin/settings', 'Settings'], ['/admin/log', 'Log'],
+  ['/admin', 'Overview'], ['/admin/payments', 'Payments'], ['/admin/requests', 'Requests'], ['/admin/players', 'Accounts'],
+  ['/admin/races', 'Dog races'], ['/admin/dogs', 'Dogs'], ['/admin/horse-races', 'Horse races'], ['/admin/horses', 'Horses'],
+  ['/admin/keno', 'Keno'], ['/admin/bets', 'Bets'], ['/admin/settings', 'Settings'], ['/admin/log', 'Log'],
 ];
 
-/** `payments` is how many are waiting to be checked. */
-export function AdminNav({ payments }: { payments: number }) {
+/** `waiting` is how many requests are waiting for an answer, by the name of the link. */
+export function AdminNav({ waiting }: { waiting: Record<string, number> }) {
   const path = usePathname();
   return (
     <nav className="admin-nav" aria-label="Admin">
@@ -18,7 +19,7 @@ export function AdminNav({ payments }: { payments: number }) {
         return (
           <Link key={href} href={href} aria-current={active ? 'page' : undefined}>
             {label}
-            {label === 'Payments' && payments > 0 && <span className="count">{payments}<span className="unseen"> waiting</span></span>}
+            {waiting[label] > 0 && <span className="count">{waiting[label]}<span className="unseen"> waiting</span></span>}
           </Link>
         );
       })}

@@ -28,7 +28,8 @@ export default async function AdminPage() {
           </div>
         ))}
       </dl>
-      <RaceControl />
+      <RaceControl sport="dogs" />
+      <RaceControl sport="horses" />
       <section className="panel">
         <h2>Last 14 days</h2>
         {days.length === 0 ? (

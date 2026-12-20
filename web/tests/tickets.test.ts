@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
 import { overview, voidBet, voidRace } from '../lib/admin.ts';
 import { barcode } from '../lib/barcode.ts';
-import { BetError, getRace } from '../lib/betting.ts';
+import { BetError, getRace, type Bet } from '../lib/betting.ts';
 import { payout } from '../lib/payout.ts';
 import { scheduleOf } from '../lib/schedule.ts';
 import { cancelTicket, findTicket, listTickets, payTicket, sellTicket, tillOf } from '../lib/tickets.ts';
@@ -12,6 +12,8 @@ import { START_BALANCE, testDatabase } from './helpers.ts';
 
 const RACE = 20_000_000;
 const line = (first: number, stake = 1000) => ({ type: 'WIN', first, second: null, stake }) as const;
+
+const trapOf = (bet: Bet) => (bet.type === 'KENO' ? null : bet.first);
 
 async function setup() {
   const db = await testDatabase();
@@ -38,7 +40,7 @@ test('stakes leave the account, winnings enter it once, and each winner gets cas
   const each = payout(1000, race.runners[order[0] - 1].win);
   const after = times.settlesAt;
   for (const { code, bets } of tickets) {
-    const won = bets[0].first === order[0];
+    const won = trapOf(bets[0]) === order[0];
     const found = await findTicket(db, id, code, after);
     assert.equal(found.state, won ? 'WON' : 'LOST');
     assert.equal(found.due, won ? each : 0);
@@ -46,7 +48,7 @@ test('stakes leave the account, winnings enter it once, and each winner gets cas
   assert.equal(await balance(), start - 60_000 + each * 10);
   assert.deepEqual(await tillOf(db, id, 0), { tickets: 60, taken: 60_000, paid: 0, waiting: each * 10 });
   for (const { code, bets } of tickets) {
-    if (bets[0].first === order[0]) assert.equal((await payTicket(db, id, code, after)).state, 'PAID');
+    if (trapOf(bets[0]) === order[0]) assert.equal((await payTicket(db, id, code, after)).state, 'PAID');
     await assert.rejects(() => payTicket(db, id, code, after), BetError);
   }
   // Handing over cash moves no credits.

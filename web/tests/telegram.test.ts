@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
-import { acceptDeposit, readLog, setBlocked, setRole } from '../lib/admin.ts';
+import { acceptDeposit, readLog, setBlocked, setAccess, setRole } from '../lib/admin.ts';
 import { listDeposits, sendDeposit } from '../lib/deposits.ts';
 import { saveHouse } from '../lib/house.ts';
-import { closeDeposit, connectBot, connectLink, getBot, handleUpdate, removeBot, showDeposit } from '../lib/telegram.ts';
+import { accessTo, askFor } from '../lib/game-access.ts';
+import { closeDeposit, closeRequest, connectBot, connectLink, getBot, handleUpdate, removeBot, showDeposit, showRequest } from '../lib/telegram.ts';
 import { emptyDatabase } from './helpers.ts';
 
 const NOW = 1_800_000_000_000;
@@ -181,4 +182,58 @@ test('the site and the group agree, and Telegram’s troubles don’t stop a pay
   await removeBot(db, admin, NOW);
   assert.equal(await getBot(db), null);
   await handleUpdate(db, {}, NOW);
+});
+
+test('a Keno request is approved or refused in the group, once, by an admin', async (t) => {
+  const { db, id, admin, calls, last, tap } = await connected(t);
+  const edits = () => calls.filter((call) => call.method === 'editMessageText');
+  await askFor(db, id, ['keno'], NOW);
+  await showRequest(db, id, 'keno');
+  assert.match(last().body.text, /Keno request from Corner_Shop/);
+  const [[yes], [no]] = [last().body.reply_markup.inline_keyboard[0], last().body.reply_markup.inline_keyboard[0].slice(1)];
+  assert.match(await tap(yes.callback_data, 555), /Only admins/);
+  assert.match(await tap(yes.callback_data, BOSS, { ...GROUP, id: -1 }), /not connected/);
+  assert.equal(await accessTo(db, id, 'keno'), 'ASKED');
+  assert.equal(await tap(no.callback_data), undefined);
+  assert.equal(await accessTo(db, id, 'keno'), 'REFUSED');
+  assert.match(edits()[0].body.text, /REFUSED by Boss/);
+  assert.match(await tap(yes.callback_data), /already been approved or refused/);
+  assert.equal(await accessTo(db, id, 'keno'), 'REFUSED');
+
+  await askFor(db, id, ['keno'], NOW);
+  await showRequest(db, id, 'keno');
+  await tap(yes.callback_data);
+  assert.equal(await accessTo(db, id, 'keno'), 'ALLOWED');
+  assert.match(edits()[1].body.text, /APPROVED by Boss/);
+  assert.match((await readLog(db, 1))[0].action, /Approved Corner_Shop for Keno/);
+
+  // Decided on the site: the message in the group says so too.
+  await setAccess(db, admin, NOW, id, 'keno', false);
+  await askFor(db, id, ['keno'], NOW);
+  await showRequest(db, id, 'keno');
+  await setAccess(db, admin, NOW, id, 'keno', true, true);
+  await closeRequest(db, id, 'keno', 'Boss');
+  assert.equal(edits().length, 3);
+  for (const data of ['keno:x:yes', 'keno::yes', 'keno:999:yes']) await tap(data);
+});
+
+test('a new group starts with the Keno requests that are already waiting', async (t) => {
+  const { db, id, calls, bot, admin, start } = await setup(t);
+  await askFor(db, id, ['keno'], NOW);
+  await showRequest(db, id, 'keno'); // no group yet
+  assert.ok(!calls.some((call) => /Keno request from/.test(call.body.text ?? '')));
+  await start(connectLink(bot, admin.id, true, NOW), BOSS, GROUP);
+  assert.equal(calls.filter((call) => /Keno request from/.test(call.body.text ?? '')).length, 1);
+});
+
+test('a horse racing request is shown and decided in the group the same way', async (t) => {
+  const { db, id, last, tap } = await connected(t);
+  await askFor(db, id, ['horses'], NOW);
+  await showRequest(db, id, 'horses');
+  assert.match(last().body.text, /^Horse racing request from Corner_Shop\nThey want to sell tickets for horse races/);
+  const [yes] = last().body.reply_markup.inline_keyboard[0];
+  assert.equal(yes.callback_data, `horses:${id}:yes`);
+  assert.equal(await tap(yes.callback_data), undefined);
+  assert.equal(await accessTo(db, id, 'horses'), 'ALLOWED');
+  assert.equal(await accessTo(db, id, 'keno'), 'NONE');
 });

@@ -1,0 +1,36 @@
+import type { Bet } from '@/lib/betting';
+import { BET_TYPE, credits, decimal } from '@/lib/format';
+import { payout } from '@/lib/payout';
+import { runnersOf, sportOf } from '@/lib/sports';
+import { Trap } from './Trap';
+
+export const Ball = ({ n, hit }: { n: number; hit?: boolean }) => (
+  <span className={hit ? 'ball ball-hit' : 'ball'}>{n}{hit && <span className="unseen"> came up</span>}</span>
+);
+
+/** What a bet is on: the dogs or horses, or the numbers with the ones that came up marked. */
+export function BetPick({ bet }: { bet: Bet }) {
+  if (bet.type === 'KENO') {
+    return (
+      <span className="bet-pick">
+        <span className="bet-type">Keno</span>
+        <span className="balls">{bet.picks.map((n) => <Ball key={n} n={n} hit={bet.hits?.includes(n)} />)}</span>
+        {bet.hits && <span>{bet.hits.length} of {bet.picks.length} right</span>}
+      </span>
+    );
+  }
+  return (
+    <span className="bet-pick">
+      <span className="bet-type">{BET_TYPE[bet.type]}</span>
+      {runnersOf(bet).map((n, i) => (
+        <span key={n} className="winner"><Trap n={n} sport={sportOf(bet.raceId)} small /> {bet.names[i]}</span>
+      ))}
+    </span>
+  );
+}
+
+/** Such as “10.00 at 4.50”. Keno has no single odds. */
+export const stakeOf = (bet: Bet) => (bet.type === 'KENO' ? credits(bet.stake) : `${credits(bet.stake)} at ${decimal(bet.odds)}`);
+
+/** Such as “84.00”, or “up to 655.00” for Keno, which also pays less for fewer numbers. */
+export const couldWin = (bet: Bet) => `${bet.type === 'KENO' && bet.picks.length > 2 ? 'up to ' : ''}${credits(payout(bet.stake, bet.odds))}`;

@@ -45,7 +45,8 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
           <a href="https://commons.wikimedia.org/wiki/File:Arrowhead_Stadium_crowd_noise.wav">
             a crowd recording by Kj1595
           </a>
-          , both edited, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
+          , both edited, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Horses made from
+          photographs by Eadweard Muybridge, 1887.
         </p>
       </footer>
     </>

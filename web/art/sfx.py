@@ -1,4 +1,4 @@
-"""Crowd loops from recordings; paws, gate and hare made from filtered noise.  python sfx.py <out folder>"""
+"""Crowd loops from recordings; paws, hooves, gate, bell and hare made from noise and tones.  python sfx.py <out folder>"""
 import sys, subprocess, os, numpy as np, imageio_ffmpeg
 from scipy.signal import butter, sosfilt, sosfiltfilt
 FF = imageio_ffmpeg.get_ffmpeg_exe(); OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True); SR = 44100; rng = np.random.default_rng(3)
@@ -22,6 +22,22 @@ for dog in range(6):
             t = np.arange(int(.10*SR))/SR; nz = rng.normal(0, 1, len(t)); thud = band(nz, 60, 260)*np.exp(-t*55)*3.2+band(nz, 700, 2600)*np.exp(-t*95)*.5
             i = (int((s*T+off+beat+rng.normal(0, .004))*SR)+np.arange(len(t))) % n; a = thud*amp*(.6+.5*rng.random()); g[i, 0] += a*(1-pan); g[i, 1] += a*pan
 m = int(.25*SR); write('paws', np.vstack([g[-m:], g, g[:m]]), '80k', .10)
+# hooves on turf: three beats and a silence to each stride, deeper than paws; eight horses out of step, 3.52 s that repeats
+n = int(3.52*SR); g = np.zeros((n, 2)); T = 3.52/8
+for horse in range(8):
+    pan = .5+(rng.random()-.5)*.6; off = rng.random()*T; weight = .8+.4*rng.random()
+    for s in range(8):
+        for beat, amp in ((0, .85), (.095, 1.), (.115, .6), (.205, .95)):
+            t = np.arange(int(.20*SR))/SR; nz = rng.normal(0, 1, len(t)); f = 62+16*rng.random()
+            thud = np.sin(2*np.pi*(f*t+30*(1-np.exp(-t*40))/40))*np.exp(-t*26)*1.1+band(nz, 45, 170)*np.exp(-t*30)*3.4+band(nz, 250, 1100)*np.exp(-t*70)*.8
+            i = (int((s*T+off+beat+rng.normal(0, .006))*SR)+np.arange(len(t))) % n; a = thud*amp*weight*(.7+.4*rng.random()); g[i, 0] += a*(1-pan); g[i, 1] += a*pan
+m = int(.25*SR); write('hooves', np.vstack([g[-m:], g, g[:m]]), '80k', .12)
+# bell: an electric starting bell, struck 22 times a second
+t = np.arange(int(1.7*SR))/SR; b = np.zeros(len(t))
+for hit in np.arange(0, .95, 1/22):
+    u = np.clip(t-hit, 0, None); on = t >= hit
+    for f, d, a in ((1180, 5, 1.), (1193, 5, .7), (2710, 8, .6), (3890, 12, .35), (5230, 18, .2)): b += on*a*np.sin(2*np.pi*f*u)*np.exp(-u*d)*(.85+.3*rng.random())
+write('bell', b*np.clip((1.7-t)/.4, 0, 1), '64k', .08)
 # gate: spring release, the frame slamming up, then rattling
 t = np.arange(int(1.1*SR))/SR; c = np.zeros(len(t))
 for at, amp in ((0, .7), (.13, 1.), (.21, .35), (.28, .2)):

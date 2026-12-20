@@ -1,15 +1,16 @@
-"""Path-traces the race night scenery with Blender's Cycles.  python scene.py <shot> [draft]
+"""Path-traces the race night scenery with Blender's Cycles.  python scene.py <shot> [draft] [horses]
 World is in metres: x is the way the dogs run, y is depth away from the camera, z is up."""
 import bpy, bmesh, math, random, sys, os
 from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/')
 PH = HERE + '/ph/'; OUT = HERE + '/render/'
 os.makedirs(OUT, exist_ok=True)
-shot = sys.argv[1]; DRAFT = 'draft' in sys.argv
+shot = sys.argv[1]; DRAFT = 'draft' in sys.argv; HORSES = 'horses' in sys.argv; H_ = 'h-' if HORSES else ''
 R = random.Random(7)
 BAY, TRAP_Y, BOX_L, BOX_H = .9, 8.3, 1.55, .98      # nearest lane centre is TRAP_Y, lanes are BAY apart
 FOCAL, CAM_H = 1452., 1.63                          # must match lib/race-view.ts
 RAIL_Y = 14.0
+if HORSES: TRAP_Y, RAIL_Y, CAM_H = 14.2, 22.0, 2.6
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -242,11 +243,14 @@ def stand(people, x0, density=1.):
     box(X(a), X(b), 88, 88.6, 2.2, 8.6, dark, .05)
     for k in (2, 9.5): box(X(a+k-.2), X(a+k+.2), 88.2, 88.5, 0, 2.3, steel)
     text('GREYHOUSE', (X((a+b)/2), 87.95, 7.75), 1.15, lit); text('RACE NIGHT', (X((a+b)/2), 87.95, 2.85), .62, red)
-    for k in range(6):
+    for k in range(8 if HORSES else 0):
+        x = a+1.75+(k % 4)*2.67; z = 6.1-(k//4)*1.75; ink = SILK[k+1][1]
+        box(X(x-1.1), X(x+1.1), 87.93, 87.98, z-.75, z+.75, mat('p', SILK[k+1][0], emit=.5)); text(str(k+1), (X(x), 87.9, z), 1.3, mat('n', ink, emit=3 if sum(ink) > 1 else 0))
+    for k in range(0 if HORSES else 6):
         c = [(.7, .02, .03), (.02, .10, .5), (.8, .8, .8), (.03, .03, .03), (.9, .28, .02), (.8, .8, .8)][k]; x = a+2.15+(k % 3)*3.6; z = 6.1-(k//3)*1.75
         box(X(x-1.3), X(x+1.3), 87.93, 87.98, z-.75, z+.75, mat('p', c, emit=.5)); text(str(k+1), (X(x), 87.9, z), 1.3, mat('n', (1, 1, 1), emit=3) if k in (0, 1, 3) else mat('n6', (.45, .005, .01), .6) if k == 5 else dark)
     # -- barrier of lit boards along the whole front
-    cols = [((.014, .03, .10), 'GREYHOUSE', (1, .85, .4)), ((.30, .012, .02), 'RACE NIGHT', (1, 1, 1)), ((.015, .10, .06), 'EVERY 90 SECONDS', (1, 1, 1)), ((.02, .02, .025), 'TRAP 1 TO 6', (1, .6, .15))]
+    cols = [((.014, .03, .10), 'GREYHOUSE', (1, .85, .4)), ((.30, .012, .02), 'RACE NIGHT', (1, 1, 1)), ((.015, .10, .06), 'EVERY 2 MINUTES' if HORSES else 'EVERY 90 SECONDS', (1, 1, 1)), ((.02, .02, .025), 'HORSES 1 TO 8' if HORSES else 'TRAP 1 TO 6', (1, .6, .15))]
     n = 20
     for k in range(n):
         c, s, ink = cols[k % 4]; w = SPAN/n
@@ -269,6 +273,46 @@ def trees(x0, x1, y, n):
 
 # ---------------------------------------------------------------- starting traps
 COL = {1: (.60, .012, .02), 2: (.012, .065, .42), 3: (.80, .80, .78), 4: (.014, .014, .016), 5: (.88, .22, .012), 6: (.80, .80, .78)}
+SILK = {1: ((.60, .012, .02), (1, 1, 1)), 2: (
+    (.80, .80, .78), (.01, .01, .012)), 3: ((.012, .065, .42), (1, 1, 1)), 4: ((.86, .55, .012), (.01, .01, .012)), 5: ((.012, .17, .045), (1, 1, 1)),
+    6: ((.014, .014, .016), (1, .62, .02)), 7: ((.88, .22, .012), (.01, .01, .012)), 8: ((.80, .20, .36), (.01, .01, .012))}
+G_BAY, G_L, G_H = .95, 2.95, 2.5
+def gate(opened=0.):
+    """Starting gate for eight horses. Number 8 is nearest the camera. The front is the plane x=0."""
+    last = TRAP_Y-G_BAY/2; far = last+8*G_BAY
+    green = wear(mat('green', (.012, .085, .045), .36, .1), .25, 6); galv = wear(mat('galv', (.50, .52, .54), .38, .95), .4, 9); white = wear(mat('tw', (.74, .74, .72), .4), .22, 8)
+    pad = wear(mat('pad', (.70, .68, .60), .75), .3, 5); pad2 = wear(mat('pad2', (.015, .11, .055), .75), .25, 5); blk = mat('rubber', (.012, .012, .013), .85); dk = mat('in', (.012, .014, .012), .95)
+    for k in range(9):
+        y = last+k*G_BAY; outer = k in (0, 8)
+        box(-G_L, -.04, y-.03, y+.03, .28, G_H if outer else 1.9, green if outer else dk, .006)
+        s = -1 if k == 0 else 1
+        if outer:
+            for j in range(4): box(-G_L+.08+j*.71, -G_L+.72+j*.71, y+s*.03, y+s*.085, 1.0, 1.62, pad, .03)
+            for z in (.30, .95, 1.68, G_H-.04): box(-G_L, 0, y+s*.03, y+s*.07, z-.03, z+.03, galv, .008)
+            for x in (-G_L+.03, -G_L*.5, -.06): box(x-.04, x+.04, y+s*.02, y+s*.075, .0, G_H+.05, galv, .008)
+            box(-G_L*.5-1.12, -G_L*.5+1.12, y+s*.076, y+s*.10, 1.84, 2.32, green, .01); text('GREYHOUSE', (-G_L*.5, y+s*.104, 2.08), .33, white, (math.pi/2, 0, 0) if k == 0 else (math.pi/2, 0, math.pi))
+        box(-.10, .02, y-.05, y+.05, 0, G_H+.1, white, .012); box(-.13, .045, y-.075, y+.075, .55, 1.95, pad2, .03)                 # front posts, padded
+        box(-G_L, -G_L+.07, y-.04, y+.04, 0, G_H+.05, galv, .01)
+    box(-G_L-.05, -G_L, last, far, .35, G_H, dk, .004)
+    box(-G_L-.05, .05, last-.06, far+.06, G_H, G_H+.07, green, .01)
+    for x in (-G_L, -1.5, -.05): box(x-.04, x+.04, last-.08, far+.08, G_H+.07, G_H+.15, galv, .008)
+    for k in range(8):                                                  # number boards along the front
+        t = 8-k; y = TRAP_Y+k*G_BAY; c, ink = SILK[t]
+        box(-.30, .0, y-G_BAY/2+.04, y+G_BAY/2-.04, G_H+.15, G_H+.74, wear(mat(f'c{t}', c, .35), .12, 10), .02); text(str(t), (.008, y, G_H+.445), .62, mat('ink', ink, .45), (math.pi/2, 0, math.pi/2))
+        for side in (-1, 1):                                             # two doors, hinged on the posts
+            piv = link(bpy.data.objects.new('door', None)); piv.location = (.06, y+side*(G_BAY/2-.06), 0); piv.rotation_euler = (0, 0, side*math.radians(104)*opened); w = G_BAY/2-.075
+            a, b = (-w, 0) if side > 0 else (0, w)
+            for z in (.62, 1.12, 1.62, 2.02): tube((0, a, z), (0, b, z), .02, white, parent=piv)
+            for q in (a, b): tube((0, q, .60), (0, q, 2.04), .022, white, parent=piv)
+            for j in range(1, 6): q = a+(b-a)*j/6; tube((0, q, 1.12), (0, q, 2.02), .007, galv, 8, piv)
+            box(-.03, .045, a+.02, b-.02, .66, 1.09, pad2, .03, piv)
+        area((-1.4, y, G_H-.06), (-1.4, y, 0), .6, 3.5, (1, .9, .78))
+    for y in (last-.30, far+.30):                                        # wheels
+        for x in (-2.35, -.75):
+            tube((x, y-.10, .40), (x, y+.10, .40), .40, blk, 48); tube((x, y-.105, .40), (x, y+.105, .40), .21, galv, 28); tube((x, y-.11, .40), (x, y+.11, .40), .07, white, 16)
+            box(x-.05, x+.05, min(y, y*.5+.5*(last if y < last else far)), max(y, y*.5+.5*(last if y < last else far)), .36, .95, galv, .01)
+def grass(name='grass', tint=(.55, .95, .45), scale=.30):
+    m = mat(name, (.04, .10, .02), .85); tex(m, PH+'leafy_grass_Diffuse.jpg', scale, tint=tint); tex(m, PH+'leafy_grass_Diffuse.jpg', scale, socket=None, bump=1.); return m
 def traps(opened=0., detail=True):
     """Six bays in one steel frame on wheels. Front is the plane x=0, trap 6 is nearest the camera. opened: 0..1"""
     last = TRAP_Y-BAY/2; far = TRAP_Y+BAY*5.5; mid = (last+far)/2
@@ -346,10 +390,15 @@ if shot in ('strip', 'strip-test'):
     stand(ppl, 0); trees(-2, 122, 108, 26)
     # neighbours either side, so light and shadow carry across the join
     for k in range(4): area((15+k*30, 60, 14), (15+k*30, 86, 2), 14, 2600, (.95, .97, 1), 3)
-    if shot == 'strip': ortho(60, 6.6, 120, 4320, 504); render('strip', 4320, 504, 96)           # z from -0.4 to 13.6
+    if shot == 'strip': ortho(60, 6.6, 120, 4320, 504); render(H_+'strip', 4320, 504, 96)           # z from -0.4 to 13.6
     else: ortho(22, 6.6, 34, 1600, 660); render('strip-test', 1600, 660, 48)
 elif shot == 'rail':
     sc.render.film_transparent = True; world((.10, .14, .24), .8); rail(-8, 12); flood_light(); ortho(2, .36, 4, 960, 180); render('rail', 960, 180, 160)
+elif shot == 'running-rail':                                            # white racecourse rail, 4 m that repeats
+    sc.render.film_transparent = True; world((.10, .14, .24), .8); flood_light(); w = wear(mat('railw', (.84, .85, .86), .32), .10, 5)
+    tube((-9, RAIL_Y, 1.12), (13, RAIL_Y, 1.12), .062, w, 24)
+    for k in range(-4, 7): tube((k*2., RAIL_Y+.34, 0), (k*2., RAIL_Y+.34, .70), .035, w); tube((k*2., RAIL_Y+.34, .70), (k*2., RAIL_Y, 1.12), .035, w)
+    ortho(2, .62, 4, 960, 312); render('h-rail', 960, 312, 160)
 elif shot == 'lure':
     sc.render.film_transparent = True; world((.10, .14, .24), .9); blob_lure(0, RAIL_Y-.14); flood_light(); ortho(-.18, .30, 1.2, 420, 210); render('lure', 420, 210, 160)
 elif shot == 'post':
@@ -374,12 +423,21 @@ elif shot == 'infield':                                                  # 40 m 
     blk = mat('b', (.015, .017, .02), .5); st = mat('s', (.5, .52, .55), .4, .9); am = mat('am', (1, .6, .1), emit=6, emit_color=(1, .5, .06)); wh = mat('wh', (1, 1, 1), emit=3)
     box(15, 22.6, 35, 35.5, 1.0, 4.1, blk, .04)                          # big screen
     sc_m = mat('scr', (.004, .010, .030), .55, emit=.10, emit_color=(.03, .09, .30)); box(15.15, 22.45, 34.97, 35.0, 1.12, 3.98, sc_m)
-    text('GREYHOUSE', (18.8, 34.9, 3.35), .78, mat('gold', (1, .8, .3), emit=3.5, emit_color=(1, .74, .25))); text('RACE NIGHT', (18.8, 34.9, 2.45), .62, wh); text('A RACE EVERY 90 SECONDS', (18.8, 34.9, 1.65), .36, am)
+    text('GREYHOUSE', (18.8, 34.9, 3.35), .78, mat('gold', (1, .8, .3), emit=3.5, emit_color=(1, .74, .25))); text('RACE NIGHT', (18.8, 34.9, 2.45), .62, wh); text('A RACE EVERY 2 MINUTES' if HORSES else 'A RACE EVERY 90 SECONDS', (18.8, 34.9, 1.65), .36, am)
     for x in (16.2, 21.4): box(x-.1, x+.1, 35.1, 35.4, 0, 1.0, st)
     for x in (0, 24, 40, 58):
         if x < 79: tube((x+.6, 35, 0), (x+.6, 35, 3.4), .045, blk); box(x+.35, x+.85, 34.8, 35.2, 3.4, 3.48, mat('lh', (1, 1, 1), emit=24, emit_color=(1, .9, .72)))
     for k in range(6): spot((7+k*13, 14, 13), (7+k*13, 35, 0), 13000, 70, .8)
-    ortho(40, 2.3, 80, 4000, 250); render('infield', 4000, 250, 128)      # z from -0.2 to 4.8
+    ortho(40, 2.3, 80, 4000, 250); render(H_+'infield', 4000, 250, 128)      # z from -0.2 to 4.8
+elif shot == 'gate':                                                     # seen from the race camera
+    k = float(next(a for a in sys.argv[2:] if a.replace('.', '').isdigit())); sc.render.film_transparent = True
+    world((.10, .14, .24), .8); flood_light(1.6); gate(k)
+    g = box(-14, 16, 8, 30, -.1, 0, mat('turfc', (.06, .12, .035), .95)); g.is_shadow_catcher = True
+    c = bpy.data.cameras.new('c'); W_, H_2 = 1040, 520; c.lens = 36*FOCAL/W_; c.sensor_width = 36; c.shift_y = -(.5-.35)*H_2/W_; c.clip_end = 400
+    o = link(bpy.data.objects.new('c', c)); o.location = (1.9, 0, CAM_H); o.rotation_euler = (math.pi/2, 0, 0); sc.camera = o
+    sc.render.use_border = True; sc.render.use_crop_to_border = True
+    sc.render.border_min_x, sc.render.border_max_x, sc.render.border_min_y, sc.render.border_max_y = 0, .56, .02, .86
+    render(f'h-traps-{int(k*100):03d}', 2496, 1248, 128)
 elif shot == 'traps':                                                    # seen from the race camera
     k = float(next(a for a in sys.argv[2:] if a.replace('.', '').isdigit())); sc.render.film_transparent = True
     world((.10, .14, .24), .8); flood_light(); traps(k)
@@ -394,7 +452,11 @@ elif shot == 'hero':
     sk = sc.world.node_tree; N = sk.nodes; tc = N.new('ShaderNodeTexCoord'); sep = N.new('ShaderNodeSeparateXYZ'); rp = N.new('ShaderNodeValToRGB'); bg = next(n for n in N if n.type == 'BACKGROUND')
     sk.links.new(tc.outputs['Generated'], sep.inputs[0]); sk.links.new(sep.outputs[2], rp.inputs[0]); sk.links.new(rp.outputs[0], bg.inputs[0])
     e = rp.color_ramp.elements; e[0].position = 0; e[0].color = (.20, .17, .22, 1); e[1].position = .5; e[1].color = (.012, .022, .065, 1); q = e.new(.10); q.color = (.07, .09, .19, 1); bg.inputs[1].default_value = .9
-    traps(0.); rail(-60, 20); flood_light(1.15); 
+    if HORSES:
+        gate(0.); w = wear(mat('railw', (.84, .85, .86), .32), .10, 5); tube((-160, RAIL_Y, 1.12), (30, RAIL_Y, 1.12), .062, w, 24)
+        for k in range(-70, 14): tube((k*2., RAIL_Y+.34, 0), (k*2., RAIL_Y+.34, .70), .035, w); tube((k*2., RAIL_Y+.34, .70), (k*2., RAIL_Y, 1.12), .035, w)
+        for x, y, p in ((14, 2, 1.), (-14, 2, .8), (-12, 40, .8), (16, 38, .8)): spot((x, y, 16), (x*.12, 17, 0), 36000*p, 66, .9, (1, .97, .92) if y < 10 else (.86, .93, 1))
+    else: traps(0.); rail(-60, 20); flood_light(1.15)
     before = set(bpy.data.objects); stand(ppl, -158, 1.); stand(ppl, -38, 1.)
     for o in set(bpy.data.objects)-before: o.location.y -= 40
     trees(-200, 60, 85, 60); dk, fl = mat('mast', (.05, .055, .06), .5, .6), mat('mf', (1, 1, 1), emit=90, emit_color=(.92, .96, 1))
@@ -404,15 +466,22 @@ elif shot == 'hero':
             for j in range(5): box(mx+.2, mx+.3, my-1.5+j*.66, my-1.0+j*.66, 11.7+r*.75, 12.2+r*.75, fl)
         box(mx, mx+.2, my-1.7, my+1.8, 11.5, 13.1, dk)
     for k in range(9): area((-165+k*28, 22, 15), (-165+k*28, 46, 2), 14, 2000, (.95, .97, 1), 3)
+    if HORSES:                                                            # turf everywhere, cut in bands
+        gr = [grass('g1', (.62, 1.05, .50)), grass('g2', (.44, .78, .36))]
+        for k in range(-26, 7): box(k*6., k*6.+6, -20, RAIL_Y, -.2, .0, gr[k % 2])
+        box(-260, 60, RAIL_Y, 46, -.2, 0, gr[1])
     sand = mat('sand', (.5, .38, .26), .93); tex(sand, PH+'damp_sand_Diffuse.jpg', .42, tint=(.95, .85, .72)); tex(sand, PH+'damp_sand_Diffuse.jpg', .42, socket=None, bump=1.)
-    grass = mat('grass', (.04, .10, .02), .85); tex(grass, PH+'leafy_grass_Diffuse.jpg', .30, tint=(.55, .95, .45)); tex(grass, PH+'leafy_grass_Diffuse.jpg', .30, socket=None, bump=1.)
+    turf = grass()
     me = bpy.data.meshes.new('g'); bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=260, y_segments=110, size=1)
     for v in bm.verts:                                                   # raked sand, scuffed by feet
         v.co.x = v.co.x*13-5; v.co.y = v.co.y*6.2+7.7
-    bm.to_mesh(me); bm.free(); me.materials.append(sand); g = link(bpy.data.objects.new('g', me)); s = g.modifiers.new('s', 'SUBSURF'); s.levels = s.render_levels = 2
+    bm.to_mesh(me); bm.free(); me.materials.append(sand); 
+    if HORSES: me = bpy.data.meshes.new('none')
+    g = link(bpy.data.objects.new('g', me)); s = g.modifiers.new('s', 'SUBSURF'); s.levels = s.render_levels = 2
     for size, amt in ((.16, .030), (.55, .035)):
         t = bpy.data.textures.new('c', 'CLOUDS'); t.noise_scale = size; d = g.modifiers.new('d', 'DISPLACE'); d.texture = t; d.strength = amt; d.mid_level = .75
-    box(-260, 60, -20, 14, -.2, -.03, sand); box(-260, 60, 14, 36, -.2, 0, grass); box(-260, 60, 36, 41.5, -.2, .01, sand); box(-260, 60, 41.5, 110, -.2, .02, mat('apron', (.2, .2, .2), .9))
+    if not HORSES: box(-260, 60, -20, 14, -.2, -.03, sand); box(-260, 60, 14, 36, -.2, 0, turf); box(-260, 60, 36, 41.5, -.2, .01, sand)
+    box(-260, 60, 41.5, 110, -.2, .02, mat('apron', (.2, .2, .2), .9))
     # tufts along the kerb
     bl = mat('blade', (.05, .13, .025), .7); tuft = []
     for k in range(5):
@@ -421,8 +490,9 @@ elif shot == 'hero':
             x, y, h, a = R.gauss(0, .06), R.gauss(0, .06), R.uniform(.05, .13), R.uniform(0, 6.28); dx, dy = math.cos(a)*.004, math.sin(a)*.004; lx, ly = R.gauss(0, .03), R.gauss(0, .03)
             bm.faces.new([bm.verts.new(p) for p in ((x-dx, y-dy, 0), (x+dx, y+dy, 0), (x+lx, y+ly, h))])
         bm.to_mesh(me); bm.free(); me.materials.append(bl); tuft.append(me)
-    for k in range(9000): o = link(bpy.data.objects.new('tf', R.choice(tuft))); u = R.random()**2; o.location = (R.uniform(-22, 6), 14.0+u*9, 0); o.rotation_euler[2] = R.uniform(0, 6)
+    for k in range(9000): o = link(bpy.data.objects.new('tf', R.choice(tuft))); u = R.random()**2; o.location = (R.uniform(-14, 9), 9.+R.random()*14, 0) if HORSES else (R.uniform(-22, 6), 14.0+u*9, 0); o.rotation_euler[2] = R.uniform(0, 6)
     # two handlers in white coats behind the traps
     c = bpy.data.cameras.new('c'); c.lens = 31; c.sensor_width = 36; c.clip_end = 600; c.dof.use_dof = True; c.dof.focus_distance = 5.6; c.dof.aperture_fstop = 2.2
     o = link(bpy.data.objects.new('c', c)); o.location = (4.4, 6.0, 1.18); o.rotation_euler = (Vector((-.9, 11.1, 1.22))-o.location).to_track_quat('-Z', 'Y').to_euler(); sc.camera = o
-    render('hero', 1920, 960, 160)
+    if HORSES: c.lens = 29; c.dof.focus_distance = 8.5; o.location = (5.6, 10.2, 1.75); o.rotation_euler = (Vector((-1.0, 18.1, 1.75))-o.location).to_track_quat('-Z', 'Y').to_euler()
+    render(H_+'hero', 1920, 960, 160)

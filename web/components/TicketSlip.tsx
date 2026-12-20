@@ -5,8 +5,8 @@ import { useState, useTransition } from 'react';
 import { sell } from '@/app/ticket-actions';
 import { BET_TYPE, credits, decimal, parseStake } from '@/lib/format';
 import { mostPaid, payout } from '@/lib/payout';
-import type { Selection } from '@/lib/racing';
 import type { Room } from '@/lib/room';
+import { runnersOf, type Selection } from '@/lib/sports';
 import type { Ticket } from '@/lib/tickets';
 import { oddsOf } from './Racecard';
 import { Trap } from './Trap';
@@ -27,7 +27,7 @@ export function TicketSlip({ room, open, lines, onLines, onRemove, onSold }: Pro
   const [busy, start] = useTransition();
   const stakes = lines.map((line) => parseStake(line.stake));
   const total = stakes.reduce<number>((sum, stake) => sum + (stake ?? 0), 0);
-  const most = mostPaid(lines.map((line, i) => ({ ...line, stake: stakes[i] ?? 0, odds: oddsOf(room, line) })));
+  const most = mostPaid(room.sport, lines.map((line, i) => ({ ...line, stake: stakes[i] ?? 0, odds: oddsOf(room, line) })));
 
   const setStake = (at: number, stake: string) =>
     onLines(lines.map((line, i) => (i === at ? { ...line, stake } : line)));
@@ -51,7 +51,7 @@ export function TicketSlip({ room, open, lines, onLines, onRemove, onSold }: Pro
         <>
           <ul className="slip-lines">
             {lines.map((line, i) => {
-              const traps = [line.first, line.second].flatMap((trap) => (trap === null ? [] : [trap]));
+              const traps = runnersOf(line);
               const names = traps.map((trap) => room.runners[trap - 1].name);
               const label = `${BET_TYPE[line.type]} ${names.join(', ')}`;
               return (
@@ -59,7 +59,7 @@ export function TicketSlip({ room, open, lines, onLines, onRemove, onSold }: Pro
                   <div>
                     <strong>{BET_TYPE[line.type]}</strong> at {decimal(oddsOf(room, line))}
                     {traps.map((trap, j) => (
-                      <span className="slip-dog" key={trap}><Trap n={trap} small /> {names[j]}</span>
+                      <span className="slip-dog" key={trap}><Trap n={trap} sport={room.sport} small /> {names[j]}</span>
                     ))}
                     <span className="slip-wins">Wins {credits(payout(stakes[i] ?? 0, oddsOf(room, line)))} birr</span>
                   </div>

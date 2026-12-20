@@ -1,10 +1,12 @@
-// Payments in a Telegram group. A bot shows each payment there, and admins accept or refuse it with buttons.
+// Payments and requests to sell horse races or Keno, in a Telegram group. A bot shows each one there, and admins decide with buttons.
 // Only people who have connected their Telegram to an admin account can decide, whoever else is in the group.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { acceptDeposit, act, AdminError, refuseDeposit } from './admin.ts';
+import { acceptDeposit, act, AdminError, refuseDeposit, setAccess } from './admin.ts';
 import type { Db, Queries } from './db.ts';
 import { CREDITS_PER_BIRR, imageType, listDeposits, readScreenshot, type Deposit } from './deposits.ts';
 import { credits, METHOD, parseStake } from './format.ts';
+import { requestOf, waitingRequests, type GameRequest } from './game-access.ts';
+import { GAMES, isGame, type Game } from './games.ts';
 
 type Admin = { id: number; name: string };
 export type Bot = {
@@ -93,7 +95,7 @@ export async function sendTest(db: Queries) {
   const bot = await getBot(db);
   if (!bot?.group) throw new AdminError('Connect a group first.');
   try {
-    await call(bot.token, 'sendMessage', { chat_id: bot.group, text: 'This is a test. New payments will show up here.' });
+    await call(bot.token, 'sendMessage', { chat_id: bot.group, text: 'This is a test. New payments and requests to sell games will show up here.' });
   } catch (error) {
     throw new AdminError(`The message did not arrive: ${error instanceof Error ? error.message : 'no answer'}.`);
   }
@@ -143,7 +145,7 @@ async function connect(db: Db, code: string, message: any, now: number) {
       action = `Connected their Telegram account and the group “${groupName}”.`;
     }
     await db.run('INSERT INTO admin_log (at, admin, action) VALUES ($1, $2, $3)', now, row.name, action);
-    return `Connected to the GreyHouse admin ${row.name}. ${group ? 'New payments will show up here.' : 'You can now decide on payments in the group.'}`;
+    return `Connected to the GreyHouse admin ${row.name}. ${group ? 'New payments and requests to sell games will show up here.' : 'You can now decide in the group.'}`;
   });
 }
 
@@ -219,6 +221,49 @@ export async function closeDeposit(db: Queries, id: number, by?: string) {
   }));
 }
 
+// ------------------------------------------------------------------ showing requests to sell a game
+
+function describeRequest({ name, phone, game, access }: GameRequest, by?: string) {
+  const lines = [`${GAMES[game].name} request from ${name}`, `They want to sell ${GAMES[game].selling} at their place.`];
+  if (phone) lines.push(`Phone: ${phone}`);
+  if (access !== 'ASKED') lines.push('', `${access === 'ALLOWED' ? 'APPROVED' : 'REFUSED'}${by ? ` by ${by}` : ''}.`);
+  return lines.join('\n');
+}
+
+/** Shows a place's request in the group, if there is one. */
+export async function showRequest(db: Db, userId: number, game: Game) {
+  const bot = await getBot(db);
+  const place = bot?.group ? await requestOf(db, userId, game) : undefined;
+  if (!bot?.group || place?.access !== 'ASKED') return;
+  const group = bot.group;
+  await attempt((async () => {
+    // The game comes first, so that taps on Keno requests sent before there were horse races still work.
+    const buttons = keyboard([['Approve', `${game}:${userId}:yes`], ['Refuse', `${game}:${userId}:no`]]);
+    const sent = await call(bot.token, 'sendMessage', { chat_id: group, text: describeRequest(place), reply_markup: buttons });
+    await db.run(
+      'UPDATE game_access SET telegram_chat = $1, telegram_message = $2 WHERE user_id = $3 AND game = $4',
+      group, sent.message_id, userId, game,
+    );
+    // An admin may have decided on the site while this was on its way.
+    if ((await requestOf(db, userId, game))?.access !== 'ASKED') await closeRequest(db, userId, game);
+  })());
+}
+
+/** Takes the buttons away once someone has decided, and says what was decided. Later changes leave it as it is. */
+export async function closeRequest(db: Queries, userId: number, game: Game, by?: string) {
+  const bot = await getBot(db);
+  const place = await requestOf(db, userId, game);
+  const at = await db.get(
+    'SELECT telegram_chat, telegram_message FROM game_access WHERE user_id = $1 AND game = $2 AND telegram_message IS NOT NULL',
+    userId, game,
+  );
+  if (!bot || !place || !at) return;
+  await db.run('UPDATE game_access SET telegram_chat = NULL, telegram_message = NULL WHERE user_id = $1 AND game = $2', userId, game);
+  await attempt(call(bot.token, 'editMessageText', {
+    chat_id: at.telegram_chat, message_id: at.telegram_message, text: describeRequest(place, by),
+  }));
+}
+
 // ------------------------------------------------------------------ what people do in Telegram
 
 const NOT_ADMIN = 'Only admins can decide. To connect yourself, open Settings on the admin site.';
@@ -241,8 +286,9 @@ export async function handleUpdate(db: Db, update: any, now: number) {
     await say(await connect(db, start[1], message, now));
     const connected = (await getBot(db))?.group;
     if (connected === bot.group) return;
-    // A new group starts with the payments that are already waiting.
+    // A new group starts with what is already waiting.
     for (const { id } of await listDeposits(db, { waiting: true }, 20)) await showDeposit(db, id);
+    for (const { id, game } of (await waitingRequests(db)).slice(0, 20)) await showRequest(db, id, game);
     return;
   }
 
@@ -284,6 +330,18 @@ async function handleTap(db: Db, bot: Bot, tap: any, now: number) {
 
   const [what, number, choice] = String(tap.data).split(':');
   const id = Number(number);
+  if (isGame(what)) {
+    if (!Number.isSafeInteger(id)) return answer();
+    try {
+      await setAccess(db, admin, now, id, what, choice === 'yes', true);
+    } catch (error) {
+      if (!(error instanceof AdminError)) throw error;
+      await closeRequest(db, id, what);
+      return answer(error.message);
+    }
+    await closeRequest(db, id, what, admin.name);
+    return answer();
+  }
   const deposit = Number.isSafeInteger(id) ? await getDeposit(db, id) : undefined;
   if (!deposit) return answer('That payment no longer exists.');
   if (deposit.status !== 'PENDING') {

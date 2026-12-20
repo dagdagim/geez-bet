@@ -5,9 +5,10 @@ import { Replay } from '@/components/Replay';
 import { Trap } from '@/components/Trap';
 import { getRace, isVoid } from '@/lib/betting';
 import { getDb } from '@/lib/db';
-import { CONDITION, decimal, raceTime } from '@/lib/format';
-import { RACE_SECONDS, raceNumber } from '@/lib/racing';
+import { BET_TYPE, decimal, raceTime } from '@/lib/format';
+import { oddsFor } from '@/lib/payout';
 import { scheduleOf } from '@/lib/schedule';
+import { raceName, SIZE, sportOf, SPORTS } from '@/lib/sports';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -15,7 +16,7 @@ const isRaceId = (id: string) => /^\d{1,10}$/.test(id);
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  return { title: isRaceId(id) ? `Race ${raceNumber(Number(id))} result` : 'Race result' };
+  return { title: isRaceId(id) ? `${raceName(Number(id))} result` : 'Race result' };
 }
 
 export default async function ResultPage({ params }: Props) {
@@ -27,15 +28,18 @@ export default async function ResultPage({ params }: Props) {
   if (settlesAt > Date.now()) notFound();
   const race = await getRace(db, Number(id));
   const cancelled = await isVoid(db, race.id);
+  const sport = sportOf(race.id);
+  const { One, seconds, conditions, results, bets } = SPORTS[sport];
+  const singles = bets.filter((type) => SIZE[type] === 1);
 
   return (
     <div className="page">
-      <p><Link href="/results">All results</Link></p>
-      <h1>Race {raceNumber(race.id)}</h1>
-      <p className="muted">{raceTime(startsAt)}. Track: {CONDITION[race.condition]}</p>
+      <p><Link href={results}>All results</Link></p>
+      <h1>{raceName(race.id)}</h1>
+      <p className="muted">{raceTime(startsAt)}. Track: {conditions[race.condition]}</p>
       {cancelled && <p className="notice bad">This race was made void and all stakes were returned.</p>}
       <Replay
-        raceId={race.id} seconds={RACE_SECONDS} result={race.result}
+        sport={sport} raceId={race.id} seconds={seconds} result={race.result}
         runners={race.runners.map(({ trap, name }) => ({ trap, name }))}
       />
       <section className="panel">
@@ -44,8 +48,8 @@ export default async function ResultPage({ params }: Props) {
           <table className="results">
             <thead>
               <tr>
-                <th>Place</th><th>Dog</th><th className="num">Time</th>
-                <th className="num">Win odds</th><th className="num">Place odds</th>
+                <th>Place</th><th>{One}</th><th className="num">Time</th>
+                {singles.map((type) => <th key={type} className="num">{BET_TYPE[type]} odds</th>)}
               </tr>
             </thead>
             <tbody>
@@ -54,10 +58,11 @@ export default async function ResultPage({ params }: Props) {
                 return (
                   <tr key={trap}>
                     <td>{i + 1}</td>
-                    <td><span className="winner"><Trap n={trap} small /> {runner.name}</span></td>
+                    <td><span className="winner"><Trap n={trap} sport={sport} small /> {runner.name}</span></td>
                     <td className="num">{race.result.times[i].toFixed(2)}s</td>
-                    <td className="num">{decimal(runner.win)}</td>
-                    <td className="num">{decimal(runner.place)}</td>
+                    {singles.map((type) => (
+                      <td key={type} className="num">{decimal(oddsFor(race, { type, first: trap, second: null })!)}</td>
+                    ))}
                   </tr>
                 );
               })}

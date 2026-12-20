@@ -4,6 +4,7 @@ import { logout } from '@/app/actions';
 import { AdminNav } from '@/components/AdminNav';
 import { getDb } from '@/lib/db';
 import { countWaiting } from '@/lib/deposits';
+import { countRequests } from '@/lib/game-access';
 import { requireAdmin } from '@/lib/session';
 
 export const metadata: Metadata = { title: { default: 'Admin', template: '%s | GreyHouse admin' } };
@@ -11,6 +12,7 @@ export const metadata: Metadata = { title: { default: 'Admin', template: '%s | G
 // Each page checks for itself too: a layout is not drawn again when moving between pages.
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdmin();
+  const db = await getDb();
   return (
     <>
       <header className="site-header">
@@ -24,7 +26,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       </header>
       <div className="wrap admin">
-        <AdminNav payments={await countWaiting(await getDb())} />
+        <AdminNav waiting={{ Payments: await countWaiting(db), Requests: await countRequests(db) }} />
         <main className="page">{children}</main>
       </div>
     </>

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSession, createUser, getUser, sessionUserId, verifyUser } from '../lib/accounts.ts';
 import {
-  adjustBalance, AdminError, getPlayer, listAllBets, listPlayers, newPassword, overview, raceBook, readLog, saveDog,
+  adjustBalance, AdminError, getPlayer, listAllBets, listPlayers, newPassword, overview, raceBook, readLog, saveAnimal,
   setBlocked, setHouse, setPaused, setRole, setRules, voidBet, voidRace,
 } from '../lib/admin.ts';
 import { BetError, getRace, listBets, settleBets } from '../lib/betting.ts';
-import { newDog } from '../lib/racing.ts';
+import { newAnimal } from '../lib/racing.ts';
 import { buildRoom } from '../lib/room.ts';
 import { placeBet, testDatabase } from './helpers.ts';
 import { lastFinished, nextRules, raceIdAt, scheduleOf } from '../lib/schedule.ts';
@@ -26,53 +26,53 @@ async function setup() {
 test('the schedule runs in order and lines up with race ids', async () => {
   const { db, times: s } = await setup();
   assert.ok(s.opensAt < s.closesAt && s.closesAt < s.startsAt && s.startsAt < s.settlesAt && s.settlesAt < s.endsAt);
-  assert.equal(await raceIdAt(db, s.opensAt), RACE);
-  assert.equal(await raceIdAt(db, s.endsAt), RACE + 1);
-  assert.equal(await lastFinished(db, s.settlesAt - 1), RACE - 1);
-  assert.equal(await lastFinished(db, s.settlesAt), RACE);
+  assert.equal(await raceIdAt(db, 'dogs', s.opensAt), RACE);
+  assert.equal(await raceIdAt(db, 'dogs', s.endsAt), RACE + 1);
+  assert.equal(await lastFinished(db, 'dogs', s.settlesAt - 1), RACE - 1);
+  assert.equal(await lastFinished(db, 'dogs', s.settlesAt), RACE);
 });
 
 test('new timings start with the next race and leave earlier races alone', async () => {
   const { db, times, now, admin } = await setup();
   const before = [await getRace(db, RACE - 5), await getRace(db, RACE)];
-  const margins = { win: 30, place: 30, quinella: 30, exacta: 30 };
-  await setRules(db, admin, now, { betting: 30_000, results: 20_000, margins });
-  await setRules(db, admin, now + 1, { betting: 120_000, results: 10_000, margins }); // a second thought
+  const margins = { win: 30, place: 30, show: 30, quinella: 30, exacta: 30, trifecta: 30 };
+  await setRules(db, admin, now, 'dogs', { betting: 30_000, results: 20_000, margins });
+  await setRules(db, admin, now + 1, 'dogs', { betting: 120_000, results: 10_000, margins }); // a second thought
   assert.deepEqual(await scheduleOf(db, RACE), times);
   assert.deepEqual([await getRace(db, RACE - 5), await getRace(db, RACE)], before);
   const next = await scheduleOf(db, RACE + 1);
   assert.equal(next.opensAt, times.endsAt);
   assert.equal(next.closesAt - next.opensAt, 120_000);
   assert.equal(next.endsAt - next.settlesAt, 10_000);
-  for (const at of [next.opensAt, next.endsAt - 1]) assert.equal(await raceIdAt(db, at), RACE + 1);
-  assert.equal(await raceIdAt(db, next.endsAt), RACE + 2);
+  for (const at of [next.opensAt, next.endsAt - 1]) assert.equal(await raceIdAt(db, 'dogs', at), RACE + 1);
+  assert.equal(await raceIdAt(db, 'dogs', next.endsAt), RACE + 2);
   const race = await getRace(db, RACE + 1);
   const favourite = race.runners.reduce((a, b) => (a.chance > b.chance ? a : b));
   assert.ok((favourite.chance * favourite.win) / 100 <= 1 / 1.3);
-  await assert.rejects(() => setRules(db, admin, now, { betting: 1000, results: 10_000, margins }), AdminError);
-  await assert.rejects(() => setRules(db, admin, now, { betting: NaN, results: 10_000, margins }), AdminError);
+  await assert.rejects(() => setRules(db, admin, now, 'dogs', { betting: 1000, results: 10_000, margins }), AdminError);
+  await assert.rejects(() => setRules(db, admin, now, 'dogs', { betting: NaN, results: 10_000, margins }), AdminError);
 });
 
 test('pausing lets the current race finish, and no race number is used twice', async () => {
   const { db, times, now, admin, id } = await setup();
   await placeBet(db, id, RACE, win(1), 1000, now);
-  await setPaused(db, admin, now, true);
-  assert.equal(await raceIdAt(db, times.endsAt - 1), RACE);
-  assert.equal(await raceIdAt(db, times.endsAt), null);
-  assert.equal(await buildRoom(db, null, times.endsAt + 5000), null);
-  assert.equal(await lastFinished(db, times.endsAt + 5000), RACE);
+  await setPaused(db, admin, now, 'dogs', true);
+  assert.equal(await raceIdAt(db, 'dogs', times.endsAt - 1), RACE);
+  assert.equal(await raceIdAt(db, 'dogs', times.endsAt), null);
+  assert.equal(await buildRoom(db, 'dogs', null, times.endsAt + 5000), null);
+  assert.equal(await lastFinished(db, 'dogs', times.endsAt + 5000), RACE);
   assert.equal((await scheduleOf(db, RACE + 1)).settlesAt, Infinity);
   await settleBets(db, times.endsAt + 5000);
   assert.notEqual((await listBets(db, id))[0].status, 'OPEN');
 
   const later = times.endsAt + 7_654_321;
-  await setPaused(db, admin, later, false);
-  assert.equal(await raceIdAt(db, later), RACE + 1);
+  await setPaused(db, admin, later, 'dogs', false);
+  assert.equal(await raceIdAt(db, 'dogs', later), RACE + 1);
   assert.equal((await scheduleOf(db, RACE + 1)).opensAt, later);
   // Changing your mind before the pause begins changes nothing.
-  await setPaused(db, admin, later + 10, true);
-  await setPaused(db, admin, later + 20, false);
-  assert.equal(await raceIdAt(db, (await scheduleOf(db, RACE + 1)).endsAt), RACE + 2);
+  await setPaused(db, admin, later + 10, 'dogs', true);
+  await setPaused(db, admin, later + 20, 'dogs', false);
+  assert.equal(await raceIdAt(db, 'dogs', (await scheduleOf(db, RACE + 1)).endsAt), RACE + 2);
 });
 
 test('a void race returns every stake, takes no more bets and shows no result', async () => {
@@ -86,7 +86,7 @@ test('a void race returns every stake, takes no more bets and shows no result', 
   await assert.rejects(() => placeBet(db, id, RACE, win(1), 1000, now), BetError);
   await settleBets(db, times.endsAt);
   assert.equal(await balance(), start);
-  const room = (await buildRoom(db, null, times.settlesAt))!;
+  const room = (await buildRoom(db, 'dogs', null, times.settlesAt))!;
   assert.ok(room.void && room.result === null);
   await assert.rejects(() => voidRace(db, admin, times.startsAt, RACE), /already void/);
   await assert.rejects(() => voidRace(db, admin, times.settlesAt, RACE), AdminError);
@@ -123,17 +123,17 @@ test('switches, limits and starting balance take effect at once', async () => {
 test('dogs can be added, renamed and rested without touching the race on now', async () => {
   const { db, now, admin } = await setup();
   const before = await getRace(db, RACE);
-  await saveDog(db, admin, now, null, newDog('Brand New'));
-  await saveDog(db, admin, now, 'Copper Lane', { ...newDog('Copper Road'), speed: 100 });
+  await saveAnimal(db, admin, now, 'dogs', null, newAnimal('dogs', 'Brand New'));
+  await saveAnimal(db, admin, now, 'dogs', 'Copper Lane', { ...newAnimal('dogs', 'Copper Road'), speed: 100 });
   assert.deepEqual(await getRace(db, RACE), before);
-  assert.equal((await nextRules(db)).rules.dogs.length, 37);
-  await assert.rejects(() => saveDog(db, admin, now, null, newDog('brand new')), /already/);
-  await assert.rejects(() => saveDog(db, admin, now, 'Copper Lane', newDog('X Y')), /no longer/);
-  await assert.rejects(() => saveDog(db, admin, now, null, newDog('<b>')), AdminError);
-  await assert.rejects(() => saveDog(db, admin, now, null, { ...newDog('Too Fast'), speed: 101 }), AdminError);
-  const { dogs } = (await nextRules(db)).rules;
-  for (const dog of dogs.slice(6)) await saveDog(db, admin, now, dog.name, { ...dog, active: false });
-  await assert.rejects(() => saveDog(db, admin, now, dogs[0].name, { ...dogs[0], active: false }), /At least 6/);
+  assert.equal((await nextRules(db, 'dogs')).rules.animals.length, 37);
+  await assert.rejects(() => saveAnimal(db, admin, now, 'dogs', null, newAnimal('dogs', 'brand new')), /already/);
+  await assert.rejects(() => saveAnimal(db, admin, now, 'dogs', 'Copper Lane', newAnimal('dogs', 'X Y')), /no longer/);
+  await assert.rejects(() => saveAnimal(db, admin, now, 'dogs', null, newAnimal('dogs', '<b>')), AdminError);
+  await assert.rejects(() => saveAnimal(db, admin, now, 'dogs', null, { ...newAnimal('dogs', 'Too Fast'), speed: 101 }), AdminError);
+  const { animals: dogs } = (await nextRules(db, 'dogs')).rules;
+  for (const dog of dogs.slice(6)) await saveAnimal(db, admin, now, 'dogs', dog.name, { ...dog, active: false });
+  await assert.rejects(() => saveAnimal(db, admin, now, 'dogs', dogs[0].name, { ...dogs[0], active: false }), /At least 6/);
   const racing = new Set(dogs.slice(0, 6).map((dog) => dog.name));
   for (let i = 1; i < 40; i++) assert.deepEqual(new Set((await getRace(db, RACE + i)).runners.map((r) => r.name)), racing);
 });
@@ -171,9 +171,9 @@ test('the figures add up, and the race book does not give the result away', asyn
   const { seed, result: { order } } = await getRace(db, RACE);
   await placeBet(db, id, RACE, win(order[0]), 1000, now);
   await placeBet(db, id, RACE, win(order[1]), 3000, now);
-  const book = (await raceBook(db, now))!;
+  const book = (await raceBook(db, 'dogs', now))!;
   assert.equal(book.staked, 4000);
-  assert.equal(book.runners[order[1] - 1].win.staked, 3000);
+  assert.equal(book.runners[order[1] - 1].bets[0].staked, 3000);
   const sent = JSON.stringify(book);
   assert.ok(!sent.includes(seed) && !/order|result|chance/.test(sent));
   assert.equal((await overview(db, now)).open.staked, 4000);

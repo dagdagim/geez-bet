@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { CONDITION, credits } from '@/lib/format';
-import type { Selection } from '@/lib/racing';
+import { credits } from '@/lib/format';
 import type { Room } from '@/lib/room';
+import { SPORTS, type Selection } from '@/lib/sports';
+import type { Rights } from '@/lib/games';
 import type { Ticket } from '@/lib/tickets';
 import { FullscreenButton } from './FullscreenButton';
+import { GameCards } from './GameCard';
 import { PairOdds } from './PairOdds';
 import { Racecard, sameBet } from './Racecard';
 import { RaceStage } from './RaceStage';
@@ -20,20 +22,25 @@ type Props = {
   signedIn: boolean;
   /** Only players sell tickets. For anyone else the page is a screen to watch. */
   onSold?: (ticket: Ticket) => void;
+  /** Which games a place may sell. Null for anyone else. */
+  rights?: Rights;
+  /** Above the racecard, for a place that can't sell this game yet. Races then only fill the screen when asked to. */
+  intro?: React.ReactNode;
 };
 
 /** Odds and betting first. When betting closes the race fills the screen, and then it is back to betting. */
-export function RaceRoom({ room, signedIn, onSold }: Props) {
+export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
   const { now, serverTime } = useServerClock(room);
   const [draft, setDraft] = useState<{ raceId: number; lines: Line[] }>({ raceId: room.id, lines: [] });
-  const [left, setLeft] = useState<number>(); // the race this visitor chose not to watch
-  const leave = useCallback(() => setLeft(room.id), [room.id]);
+  const [choice, setChoice] = useState<{ id: number; watch: boolean }>(); // made for one race
+  const leave = useCallback(() => setChoice({ id: room.id, watch: false }), [room.id]);
+  const watching = choice?.id === room.id ? choice.watch : !intro;
 
-  useEffect(() => prepareRace(room.runners), [room.id]);
+  useEffect(() => prepareRace(room.sport, room.runners), [room.id]);
 
   const closed = now >= room.closesAt;
   const open = !closed && room.betting && !room.void;
-  if (closed && !room.void && left !== room.id) {
+  if (closed && !room.void && watching) {
     return <RaceStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
   }
 
@@ -51,14 +58,14 @@ export function RaceRoom({ room, signedIn, onSold }: Props) {
   return (
     <>
       <div className="race-bar">
-        <h1>Race {room.number}</h1>
-        <span>Track: {CONDITION[room.condition]}</span>
+        <h1>{room.name}</h1>
+        <span>Track: {SPORTS[room.sport].conditions[room.condition]}</span>
         <p className={!closed && room.closesAt - now < 10_000 ? 'countdown urgent' : 'countdown'}>
           {closed || room.void ? 'Next race in' : room.betting ? 'Betting closes in' : 'Race starts in'}{' '}
           <strong>{countdown((closed || room.void ? room.endsAt : room.closesAt) - now)}</strong>
         </p>
         {closed && !room.void && (
-          <button type="button" className="button secondary" onClick={() => setLeft(undefined)}>Watch the race</button>
+          <button type="button" className="button secondary" onClick={() => setChoice({ id: room.id, watch: true })}>Watch the race</button>
         )}
         <FullscreenButton />
       </div>
@@ -73,7 +80,7 @@ export function RaceRoom({ room, signedIn, onSold }: Props) {
           {last.void ? (
             'was void, and stakes were returned.'
           ) : (
-            <span className="winner"><Trap n={last.winner.trap} small /> <strong>{last.winner.name}</strong> won</span>
+            <span className="winner"><Trap n={last.winner.trap} sport={room.sport} small /> <strong>{last.winner.name}</strong> won</span>
           )}
           {!last.void && last.bets.length > 0 && (
             <strong className={won > 0 ? 'status status-won' : 'status'}>
@@ -83,6 +90,7 @@ export function RaceRoom({ room, signedIn, onSold }: Props) {
         </p>
       )}
 
+      {intro}
       <div className="room">
         <div className="room-main">
           <Racecard key={room.id} room={room} open={open} picked={lines} onPick={onSold && pick} />
@@ -95,7 +103,7 @@ export function RaceRoom({ room, signedIn, onSold }: Props) {
             <TicketSlip
               key={room.id} room={room} open={open} lines={lines} onLines={setLines} onRemove={pick} onSold={onSold}
             />
-          ) : signedIn ? (
+          ) : intro ? null : signedIn ? (
             <section className="panel">
               <p className="muted">You are signed in as an admin. Tickets are sold from player accounts.</p>
             </section>
@@ -108,6 +116,7 @@ export function RaceRoom({ room, signedIn, onSold }: Props) {
           )}
         </aside>
       </div>
+      <GameCards here={room.sport} now={now} rights={rights} />
     </>
   );
 }

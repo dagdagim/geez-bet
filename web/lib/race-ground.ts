@@ -7,6 +7,12 @@ export type GroundView = {
   /** How far the camera moves while one frame is exposed. */
   blur: number;
   finish: number;
+  /** Metres from the camera to the rail, where the track ends. */
+  rail: number;
+  /** Metres over which the track gets lighter, going away from the camera. */
+  near: [number, number];
+  /** Racing on grass, not sand. */
+  turf: boolean;
 };
 
 const VERTEX = `#version 300 es
@@ -16,7 +22,8 @@ in vec2 at; void main() { gl_Position = vec4(at, 0., 1.); }`;
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 size, anchor;
-uniform float zoom, horizon, focal, cameraHeight, cameraX, blur, finish;
+uniform float zoom, horizon, focal, cameraHeight, cameraX, blur, finish, rail, grassy;
+uniform vec2 near;
 uniform sampler2D sand, grass;
 out vec4 colour;
 
@@ -39,25 +46,32 @@ void main() {
   vec2 dx = dFdx(at), dy = dFdy(at);
   float m = at.y / 165., soft = max(fwidth(m), .004);
 
+  vec3 turf = smear(grass, at, 400., dx, dy);
+
   // sand: fine grain, broad patches that hide the repeat, and the drag marks of the harrow
   vec3 track = smear(sand, at, 430., dx, dy);
   float patches = textureGrad(sand, at.yx / 2900., dx.yx / 2900., dy.yx / 2900.).g;
   float drag = textureGrad(sand, vec2(at.x / 16000., at.y / 330.), dx / vec2(16000., 330.), dy / vec2(16000., 330.)).g;
   track *= (.72 + .60 * patches) * (.66 + .74 * drag);
   track *= vec3(1.05, 1.0, .94) * (1. + .07 * sin(at.x / 165. * .21) + .05 * sin(at.x / 165. * .083 + 1.));
-  track *= mix(.66, 1.08, smoothstep(6.8, 9.6, m)) * mix(1., .80, smoothstep(12.9, 13.95, m));
+  if (grassy > .5) {
+    // a grass track: mown across in broad bands, and worn where they run
+    vec3 worn = smear(grass, at.yx * vec2(1., .37), 610., dx.yx, dy.yx);
+    float band = smoothstep(-.10, .10, sin(at.x / 165. * .52));
+    track = mix(turf, worn, .35) * mix(1.02, 1.34, band) * vec3(1.10, 1.06, .92) * (.80 + .42 * patches);
+  }
+  track *= mix(.66, 1.08, smoothstep(near.x, near.y, m)) * mix(1., .80, smoothstep(rail - 1.1, rail - .05, m));
 
   // the line, worn by feet
   float edge = fwidth(at.x) + blur * .5 + .5;
-  float line = smoothstep(7. + edge, 7. - edge * .2, abs(at.x - finish)) * step(m, 13.95);
+  float line = smoothstep(7. + edge, 7. - edge * .2, abs(at.x - finish)) * step(m, rail - .05);
   track = mix(track, vec3(.93, .92, .88) * (.75 + .4 * patches), line * .86);
 
-  vec3 turf = smear(grass, at, 400., dx, dy);
   float mown = smoothstep(-.12, .12, sin(at.x / 165. * .78 + m * .35));
-  turf *= mix(.72, 1.04, mown) * mix(1.15, .62, smoothstep(14., 46., m));
+  turf *= mix(.72, 1.04, mown) * mix(1.15, .62, smoothstep(rail, 46., m)) * mix(1., .72, grassy);
 
-  vec3 c = mix(track, turf, smoothstep(13.98 - soft, 13.98 + soft, m));
-  c = mix(c, track * .74, smoothstep(71. - soft, 71. + soft, m));
+  vec3 c = mix(track, turf, smoothstep(rail - .02 - soft, rail - .02 + soft, m));
+  c = mix(c, mix(track, vec3(.36, .32, .27), grassy) * .74, smoothstep(71. - soft, 71. + soft, m));
   c = mix(c, vec3(.105, .115, .145), smoothstep(78.5 - soft, 78.5 + soft, m));
   c = mix(c, vec3(.13, .16, .25), clamp((m - 12.) / 170., 0., .45)); // evening haze
   colour = vec4(c, 1.);
@@ -93,6 +107,7 @@ export function createGround(images: { sand: ImageBitmap; grass: ImageBitmap }) 
     size: uniform('size'), anchor: uniform('anchor'), zoom: uniform('zoom'), horizon: uniform('horizon'),
     focal: uniform('focal'), cameraHeight: uniform('cameraHeight'), cameraX: uniform('cameraX'),
     blur: uniform('blur'), finish: uniform('finish'),
+    rail: uniform('rail'), near: uniform('near'), grassy: uniform('grassy'),
   };
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
   [images.sand, images.grass].forEach((image, i) => {
@@ -120,6 +135,9 @@ export function createGround(images: { sand: ImageBitmap; grass: ImageBitmap }) 
       gl.uniform1f(u.cameraX, v.cameraX);
       gl.uniform1f(u.blur, v.blur);
       gl.uniform1f(u.finish, v.finish);
+      gl.uniform1f(u.rail, v.rail);
+      gl.uniform2f(u.near, ...v.near);
+      gl.uniform1f(u.grassy, v.turf ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return canvas;
     },

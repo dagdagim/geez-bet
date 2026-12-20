@@ -1,16 +1,24 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { blockPlayer, changeBalance, changeRole, givePassword } from '@/app/admin/actions';
+import { blockPlayer, changeBalance, changeRole, decideGame, givePassword } from '@/app/admin/actions';
 import { ActionForm } from '@/components/ActionForm';
 import { BetTable } from '@/components/BetTable';
 import { Pager, readSearch, type Search } from '@/components/Pager';
 import { getPlayer, listAllBets, PAGE } from '@/lib/admin';
 import { getDb } from '@/lib/db';
 import { credits, localTime, ROLE } from '@/lib/format';
+import { ALL_GAMES, GAMES } from '@/lib/games';
 import { requireAdmin } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Account' };
+
+const STANDING = {
+  NONE: 'Can’t sell it and has not asked to.',
+  ASKED: 'Is asking to sell it.',
+  ALLOWED: 'Can sell it.',
+  REFUSED: 'Can’t sell it. The place can ask again.',
+};
 
 type Props = { params: Promise<{ id: string }>; searchParams: Search };
 
@@ -54,6 +62,36 @@ export default async function PlayerPage({ params, searchParams }: Props) {
           </div>
         </ActionForm>
       </section>
+      {player.role === 'player' && (
+        <section className="panel">
+          <h2>Games</h2>
+          <p className="muted">Every place can sell dog races. Horse races and Keno need your approval.</p>
+          <ul className="requests">
+            {ALL_GAMES.map((game) => {
+              const access = player.games[game];
+              const { name, inText } = GAMES[game];
+              return (
+                <li key={game}>
+                  <div><strong>{name}</strong><span className="sub">{STANDING[access]}</span></div>
+                  <div className="switches">
+                    {(access === 'ALLOWED' ? ['no'] : access === 'ASKED' ? ['yes', 'no'] : ['yes']).map((allowed) => (
+                      <ActionForm
+                        key={allowed} action={decideGame} look={allowed === 'yes' ? 'button' : 'secondary'}
+                        button={allowed === 'yes' ? `Approve for ${inText}` : access === 'ASKED' ? 'Refuse' : `Stop ${inText} here`}
+                        confirm={access === 'ALLOWED' ? `Stop ${player.name} from selling ${inText}? Tickets already sold are still paid.` : undefined}
+                      >
+                        {who}
+                        <input type="hidden" name="game" value={game} />
+                        <input type="hidden" name="allowed" value={allowed} />
+                      </ActionForm>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {player.id === admin.id ? (
         <p className="muted">This is you. Another admin has to change your role, password or access.</p>
       ) : (

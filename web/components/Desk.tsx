@@ -3,14 +3,22 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import { cancel, check, pay, type TicketReply } from '@/app/ticket-actions';
 import { credits, TICKET_STATE } from '@/lib/format';
-import type { Room } from '@/lib/room';
+import type { Rights } from '@/lib/games';
+import type { KenoRoom, Room } from '@/lib/room';
+import { SPORTS, type Sport } from '@/lib/sports';
 import type { Ticket, Till } from '@/lib/tickets';
 import { Answer } from './Answer';
+import { GameCards } from './GameCard';
+import { GameRequest } from './GameRequest';
+import { KenoTable } from './KenoTable';
 import { RaceRoom } from './RaceRoom';
 import { groupCode, TicketPaper } from './TicketPaper';
 import { Waiting } from './Waiting';
 
-type Props = { room: Room | null; now: number; recent: Ticket[]; till: Till };
+/** `race` is null while racing is paused. */
+type Game = { sport: Sport; race: Room | null } | { keno: KenoRoom };
+/** `rights` says which games this place may sell. */
+type Props = { game: Game; rights: Rights; now: number; recent: Ticket[]; till: Till };
 
 // The width of the printer's paper, kept in the browser as each computer has its own printer.
 const listeners = new Set<() => void>();
@@ -26,8 +34,8 @@ const paperWidth = {
   },
 };
 
-/** A player's own page: the race, with printing, checking and paying tickets around it. */
-export function Desk({ room, now, recent, till }: Props) {
+/** A player's own page: the game, with printing, checking and paying tickets around it. */
+export function Desk({ game, rights, now, recent, till }: Props) {
   const width = useSyncExternalStore(paperWidth.subscribe, paperWidth.read, () => 80 as const);
   const [answer, setAnswer] = useState<TicketReply | null>(null);
   const [paper, setPaper] = useState<{ ticket: Ticket; copy: boolean } | null>(null);
@@ -78,13 +86,20 @@ export function Desk({ room, now, recent, till }: Props) {
         </dl>
       </div>
 
-      {room ? (
-        <RaceRoom room={room} signedIn onSold={onSold} />
+      {'keno' in game ? (
+        rights.keno === 'ALLOWED'
+          ? <KenoTable room={game.keno} signedIn rights={rights} onSold={onSold} />
+          : <KenoTable room={game.keno} signedIn rights={rights} intro={<GameRequest game="keno" rights={rights} />} />
+      ) : game.race ? (
+        game.sport === 'horses' && rights.horses !== 'ALLOWED'
+          ? <RaceRoom room={game.race} signedIn rights={rights} intro={<GameRequest game="horses" rights={rights} />} />
+          : <RaceRoom room={game.race} signedIn rights={rights} onSold={onSold} />
       ) : (
         <Waiting>
           <p className="notice bad strip">
-            Racing is paused, so no tickets can be sold. You can still check and pay them.
+            {SPORTS[game.sport].One} racing is paused, so no tickets can be sold for it. You can still check and pay them.
           </p>
+          <GameCards here={game.sport} rights={rights} />
         </Waiting>
       )}
 
@@ -106,7 +121,7 @@ export function Desk({ room, now, recent, till }: Props) {
             <table className="results">
               <thead>
                 <tr>
-                  <th>Ticket</th><th>Race</th><th className="num">Bets</th><th className="num">Stake</th>
+                  <th>Ticket</th><th>Game</th><th className="num">Bets</th><th className="num">Stake</th>
                   <th className="num">Can win</th><th>Status</th><th>Actions</th>
                 </tr>
               </thead>
@@ -114,10 +129,10 @@ export function Desk({ room, now, recent, till }: Props) {
                 {recent.map((ticket) => (
                   <tr key={ticket.code}>
                     <td><span className="code">{groupCode(ticket.code)}</span><span className="sub">{ticket.sold}</span></td>
-                    <td>{ticket.raceNumber}</td>
+                    <td>{ticket.event}</td>
                     <td className="num">{ticket.bets.length}</td>
                     <td className="num">{credits(ticket.staked)}</td>
-                    <td className="num">{credits(ticket.most)}</td>
+                    <td className="num">{ticket.most === null ? '' : credits(ticket.most)}</td>
                     <td>
                       <span className={ticket.state === 'WON' ? 'status status-won' : 'status'}>
                         {TICKET_STATE[ticket.state]}{ticket.due > 0 && ` ${credits(ticket.due)}`}

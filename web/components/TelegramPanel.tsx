@@ -11,12 +11,12 @@ export async function TelegramPanel({ admin }: { admin: number }) {
   const ready = bot !== null && bot.group !== null && (await isConnected(db, admin));
   return (
     <section className="panel">
-      <h2>Payments in Telegram</h2>
+      <h2>Payments and Keno requests in Telegram</h2>
       {!bot && <AddBot />}
       {bot && !ready && <Waiting><Connect bot={bot} admin={admin} /></Waiting>}
       {bot && ready && (
         <>
-          <p>New payments go to the group “{bot.groupName}” through @{bot.name}. You can accept and refuse them there.</p>
+          <p>New payments and Keno requests go to the group “{bot.groupName}” through @{bot.name}. You can decide on them there.</p>
           <p className="muted">
             Anyone in the group can read them. Only admins who have connected their own Telegram on this page can decide.
           </p>
@@ -27,7 +27,7 @@ export async function TelegramPanel({ admin }: { admin: number }) {
           {ready && <ActionForm action={testTelegram} button="Send a test message" look="secondary" />}
           <ActionForm
             action={disconnectTelegram} button="Remove the bot" look="danger"
-            confirm="Remove the bot? Payments then only show up on the Payments page."
+            confirm="Remove the bot? Payments and Keno requests then only show up on this site."
           />
         </div>
       )}
@@ -38,7 +38,7 @@ export async function TelegramPanel({ admin }: { admin: number }) {
 function AddBot() {
   return (
     <>
-      <p>New payments can show up in a Telegram group, with buttons to accept or refuse them.</p>
+      <p>New payments and Keno requests can show up in a Telegram group, with buttons to decide on them.</p>
       <ol className="guide">
         <li>
           In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> and send{' '}

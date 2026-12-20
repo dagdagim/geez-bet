@@ -2,9 +2,11 @@
 
 import { useRef, useState } from 'react';
 import type { RaceResult } from '@/lib/racing';
+import type { Sport } from '@/lib/sports';
 import { RaceTrack } from './RaceTrack';
 
 type Props = {
+  sport: Sport;
   raceId: number;
   runners: { trap: number; name: string }[];
   seconds: number;

@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { attachDatabasePool } from '@vercel/functions';
 import pg from 'pg';
 import { DEFAULT_RULES } from './racing.ts';
+import { ALL_SPORTS, FIRST_HORSE_RACE } from './sports.ts';
 
 type Row = Record<string, unknown>;
 
@@ -157,6 +158,64 @@ const STEPS = [
     at bigint NOT NULL
   );
   `,
+  `
+  -- Keno draws that have bets, kept exactly as they were offered.
+  CREATE TABLE draws (
+    id bigint PRIMARY KEY,
+    data text NOT NULL,
+    void boolean NOT NULL DEFAULT false
+  );
+  -- Every ticket and bet is on a race or on a draw.
+  ALTER TABLE tickets
+    ALTER COLUMN race_id DROP NOT NULL,
+    ADD COLUMN draw_id bigint REFERENCES draws,
+    ADD CHECK (num_nonnulls(race_id, draw_id) = 1);
+  ALTER TABLE bets
+    ALTER COLUMN race_id DROP NOT NULL,
+    ALTER COLUMN first DROP NOT NULL,
+    ADD COLUMN draw_id bigint REFERENCES draws,
+    ADD COLUMN picks integer[],
+    DROP CONSTRAINT bets_type_check,
+    ADD CONSTRAINT bets_type_check CHECK (type IN ('WIN', 'PLACE', 'QUINELLA', 'EXACTA', 'KENO')),
+    ADD CHECK (num_nonnulls(race_id, draw_id) = 1),
+    ADD CHECK ((type = 'KENO') = (draw_id IS NOT NULL) AND (type = 'KENO') = (picks IS NOT NULL)
+      AND (type = 'KENO') = (first IS NULL));
+  CREATE INDEX bets_draw ON bets (draw_id);
+  CREATE INDEX bets_open_draw ON bets (draw_id, user_id) WHERE status = 'OPEN';
+  `,
+  `
+  -- A place asks to sell Keno and an admin allows it. The message is where that was shown in Telegram.
+  ALTER TABLE users
+    ADD COLUMN keno_access text NOT NULL DEFAULT 'NONE' CHECK (keno_access IN ('NONE', 'ASKED', 'ALLOWED', 'REFUSED')),
+    ADD COLUMN keno_asked_at bigint NOT NULL DEFAULT 0,
+    ADD COLUMN keno_chat bigint,
+    ADD COLUMN keno_message bigint;
+  `,
+  `
+  -- Horse races, with bets on one in the first three and on the first three in order.
+  ALTER TABLE bets
+    ADD COLUMN third integer,
+    DROP CONSTRAINT bets_type_check,
+    ADD CONSTRAINT bets_type_check
+      CHECK (type IN ('WIN', 'PLACE', 'SHOW', 'QUINELLA', 'EXACTA', 'TRIFECTA', 'KENO')),
+    ADD CHECK ((type = 'TRIFECTA') = (third IS NOT NULL));
+  `,
+  `
+  -- Each game a place has asked for: Keno, and now horse races too. The message is where it was shown in Telegram.
+  CREATE TABLE game_access (
+    user_id bigint NOT NULL REFERENCES users,
+    game text NOT NULL CHECK (game IN ('horses', 'keno')),
+    access text NOT NULL CHECK (access IN ('ASKED', 'ALLOWED', 'REFUSED')),
+    asked_at bigint NOT NULL DEFAULT 0,
+    telegram_chat bigint,
+    telegram_message bigint,
+    PRIMARY KEY (user_id, game)
+  );
+  CREATE INDEX game_access_waiting ON game_access (asked_at) WHERE access = 'ASKED';
+  INSERT INTO game_access SELECT id, 'keno', keno_access, keno_asked_at, keno_chat, keno_message
+    FROM users WHERE keno_access <> 'NONE';
+  ALTER TABLE users DROP COLUMN keno_access, DROP COLUMN keno_asked_at, DROP COLUMN keno_chat, DROP COLUMN keno_message;
+  `,
 ];
 
 const queries = ({ query }: Connection): Queries => ({
@@ -193,10 +252,12 @@ export async function openDatabase(source: Source): Promise<Db> {
         await connection.query(STEPS[step]);
         await connection.query('INSERT INTO steps VALUES ($1)', [step]);
       }
-      const { betting, results, ...card } = DEFAULT_RULES;
-      await connection.query('INSERT INTO programmes VALUES (0, 0, $1, $2, false, $3) ON CONFLICT DO NOTHING', [
-        betting, results, JSON.stringify(card),
-      ]);
+      for (const sport of ALL_SPORTS) {
+        const { betting, results, ...card } = DEFAULT_RULES[sport];
+        await connection.query('INSERT INTO programmes VALUES ($1, 0, $2, $3, false, $4) ON CONFLICT DO NOTHING', [
+          sport === 'horses' ? FIRST_HORSE_RACE : 0, betting, results, JSON.stringify(card),
+        ]);
+      }
     });
   }
   return {

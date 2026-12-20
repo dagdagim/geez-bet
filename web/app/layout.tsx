@@ -6,8 +6,8 @@ const body = Barlow({ subsets: ['latin'], weight: ['400', '500', '600', '700'], 
 const display = Barlow_Condensed({ subsets: ['latin'], weight: ['600', '700'], variable: '--font-display' });
 
 export const metadata: Metadata = {
-  title: { default: 'GreyHouse: greyhound racing', template: '%s | GreyHouse' },
-  description: 'Greyhound races and odds, all day.',
+  title: { default: 'GreyHouse: greyhound racing and Keno', template: '%s | GreyHouse' },
+  description: 'Greyhound races and Keno draws, all day.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

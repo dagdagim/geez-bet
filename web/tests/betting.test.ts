@@ -8,7 +8,7 @@ import { buildRoom } from '../lib/room.ts';
 import { placeBet, START_BALANCE, testDatabase } from './helpers.ts';
 
 const RACE = 20_000_000;
-const times = scheduleFrom(RACE * raceLength(DEFAULT_RULES), DEFAULT_RULES);
+const times = scheduleFrom('dogs', RACE * raceLength('dogs', DEFAULT_RULES.dogs), DEFAULT_RULES.dogs);
 const open = times.opensAt + 1000;
 
 async function setup() {
@@ -84,18 +84,18 @@ test('stakes are read as exact cents', () => {
 
 test('the result stays hidden until the race starts', async () => {
   const { db, id, race } = await setup();
-  const before = (await buildRoom(db, { id, balance: 0 }, times.startsAt - 1))!;
+  const before = (await buildRoom(db, 'dogs', { id, balance: 0 }, times.startsAt - 1))!;
   assert.equal(before.result, null);
   const sent = JSON.stringify(before);
   assert.ok(!sent.includes(race.seed) && !sent.includes('chance'));
-  assert.deepEqual((await buildRoom(db, null, times.startsAt))!.result, race.result);
+  assert.deepEqual((await buildRoom(db, 'dogs', null, times.startsAt))!.result, race.result);
 });
 
 test('races and rules kept before there were quinellas still work', async () => {
   const { db, id, race } = await setup();
   const { quinella, ...old } = race;
   await keepRace(db, old as typeof race);
-  await db.run('UPDATE programmes SET card = $1', JSON.stringify({ margins: { win: 10, place: 6, exacta: 18 }, dogs: DEFAULT_RULES.dogs }));
+  await db.run('UPDATE programmes SET card = $1', JSON.stringify({ margins: { win: 10, place: 6, exacta: 18 }, dogs: DEFAULT_RULES.dogs.animals }));
   assert.deepEqual((await getRace(db, RACE)).quinella, quinella);
   assert.equal((await getRace(db, RACE + 1)).quinella.length, 15);
   await placeBet(db, id, RACE, { type: 'QUINELLA', first: 2, second: 5 }, 1000, open);

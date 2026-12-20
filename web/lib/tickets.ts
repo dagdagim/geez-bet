@@ -1,30 +1,35 @@
 // Bets sold by a player at their own place. The stake comes out of the player's account when a ticket is sold, and
-// winnings go into it when the race ends. The customer is paid in cash at that place, once per ticket.
+// winnings go into it when the race or draw ends. The customer is paid in cash at that place, once per ticket.
 import { randomInt } from 'node:crypto';
 import {
-  BetError, checkBets, keepRace, openBets, readBets, recordBets, refund, settleBets, type Bet,
+  BetError, checkBets, checkKeno, keepRace, openBets, readBets, recordBets, recordKeno, refund, settleBets,
+  type Bet, type KenoBet, type KenoLine, type RaceBet,
 } from './betting.ts';
 import type { Db, Queries } from './db.ts';
 import { localTime } from './format.ts';
-import { mostPaid } from './payout.ts';
-import { raceNumber, type Schedule, type Selection } from './racing.ts';
+import { keepDraw } from './keno.ts';
+import { mustBeAllowed } from './game-access.ts';
+import { drawNumber, drawSchedule, mostKeno } from './keno-rules.ts';
+import { mostPaid, payout } from './payout.ts';
+import type { Schedule } from './racing.ts';
 import { scheduleOf, schedulesOf } from './schedule.ts';
+import { raceName, sportOf, type Selection } from './sports.ts';
 import { isTicketCode } from './ticket-code.ts';
 
 export const MAX_LINES = 8;
 
 export type TicketState =
-  | 'RUNNING' // the race is not over
+  | 'RUNNING' // the race or draw is not over
   | 'WON'
-  | 'REFUND' // the race or the bets were made void
+  | 'REFUND' // the race, the draw or the bets were made void
   | 'LOST'
   | 'PAID'
   | 'CANCELLED';
 
 export type Ticket = {
   code: string;
-  raceId: number;
-  raceNumber: number;
+  /** What it is for, such as “Dog race 12” or “Keno 45”. */
+  event: string;
   closesAt: number;
   /** Times as text, in the server's time zone. */
   starts: string;
@@ -33,33 +38,58 @@ export type Ticket = {
   place: string;
   bets: Bet[];
   staked: number;
-  /** The most the customer could win when it was sold. */
-  most: number;
+  /** The most the customer could win when it was sold. Null for Keno bets that can't all win together. */
+  most: number | null;
   state: TicketState;
   /** Cash for the customer: still to be handed over, or handed over already. */
   due: number;
   paidOn: string | null;
 };
 
+function countLines(lines: unknown[]) {
+  if (lines.length === 0) throw new BetError('Add a bet first.');
+  if (lines.length > MAX_LINES) throw new BetError(`A ticket holds up to ${MAX_LINES} bets.`);
+}
+
+/** Takes the stakes and makes the ticket. Call inside a transaction, after checking every line. */
+async function makeTicket(
+  db: Queries, userId: number, on: 'race_id' | 'draw_id', event: number, lines: { stake: number }[], now: number,
+) {
+  const total = lines.reduce((sum, line) => sum + line.stake, 0);
+  const taken = await db.run('UPDATE users SET balance = balance - $1 WHERE id = $2 AND balance >= $1', total, userId);
+  if (taken !== 1) throw new BetError('Your account doesn’t have enough credits for this ticket.');
+  // Random, so that nobody can make up the code of somebody else's ticket.
+  const code = String(randomInt(1e12)).padStart(12, '0');
+  const ticket = await db.get(
+    `INSERT INTO tickets (code, ${on}, user_id, sold_at) VALUES ($1, $2, $3, $4) RETURNING id`, code, event, userId, now,
+  );
+  return { code, id: Number(ticket!.id) };
+}
+
 export async function sellTicket(
   db: Db, userId: number, raceId: number, lines: (Selection & { stake: number })[], now: number,
 ) {
-  if (lines.length === 0) throw new BetError('Add a bet first.');
-  if (lines.length > MAX_LINES) throw new BetError(`A ticket holds up to ${MAX_LINES} bets.`);
+  countLines(lines);
   const code = await db.transaction(async (db) => {
-    // Check every line before anything is saved.
+    if (sportOf(raceId) === 'horses') await mustBeAllowed(db, userId, 'horses');
     const { race, bets } = await checkBets(db, raceId, lines, now);
-    const total = lines.reduce((sum, line) => sum + line.stake, 0);
-    const taken = await db.run('UPDATE users SET balance = balance - $1 WHERE id = $2 AND balance >= $1', total, userId);
-    if (taken !== 1) throw new BetError('Your account doesn’t have enough credits for this ticket.');
     await keepRace(db, race);
-    // Random, so that nobody can make up the code of somebody else's ticket.
-    const code = String(randomInt(1e12)).padStart(12, '0');
-    const ticket = await db.get(
-      'INSERT INTO tickets (code, race_id, user_id, sold_at) VALUES ($1, $2, $3, $4) RETURNING id', code, raceId, userId, now,
-    );
-    await recordBets(db, userId, raceId, Number(ticket!.id), now, bets);
-    return code;
+    const ticket = await makeTicket(db, userId, 'race_id', raceId, bets, now);
+    await recordBets(db, userId, raceId, ticket.id, now, bets);
+    return ticket.code;
+  });
+  return findTicket(db, userId, code, now);
+}
+
+export async function sellKeno(db: Db, userId: number, drawId: number, lines: KenoLine[], now: number) {
+  countLines(lines);
+  const code = await db.transaction(async (db) => {
+    await mustBeAllowed(db, userId, 'keno');
+    const { draw, lines: bets } = await checkKeno(db, drawId, lines, now);
+    await keepDraw(db, draw);
+    const ticket = await makeTicket(db, userId, 'draw_id', drawId, bets, now);
+    await recordKeno(db, userId, drawId, ticket.id, now, bets);
+    return ticket.code;
   });
   return findTicket(db, userId, code, now);
 }
@@ -82,12 +112,13 @@ async function readTickets(db: Queries, rows: Record<string, unknown>[]): Promis
   const found = await db.all('SELECT * FROM bets WHERE ticket_id = ANY($1) ORDER BY id', rows.map((row) => row.id));
   const bets = await readBets(db, found);
   return rows.map((row) => readTicket(
-    row, bets.filter((_, i) => found[i].ticket_id === row.id), schedule(Number(row.race_id)),
+    row, bets.filter((_, i) => found[i].ticket_id === row.id),
+    row.draw_id === null ? schedule(Number(row.race_id)) : drawSchedule(Number(row.draw_id)),
   ));
 }
 
 function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, closesAt }: Schedule): Ticket {
-  const raceId = Number(row.race_id);
+  const keno = row.draw_id !== null;
   const due = bets.reduce((sum, bet) => sum + bet.paid, 0);
   const state = (): TicketState => {
     if (row.cancelled) return 'CANCELLED';
@@ -98,15 +129,16 @@ function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, close
   };
   return {
     code: String(row.code),
-    raceId,
-    raceNumber: raceNumber(raceId),
+    event: keno ? `Keno ${drawNumber(Number(row.draw_id))}` : raceName(Number(row.race_id)),
     closesAt,
     starts: localTime(startsAt),
     sold: localTime(Number(row.sold_at)),
     place: String(row.place),
     bets,
     staked: bets.reduce((sum, bet) => sum + bet.stake, 0),
-    most: mostPaid(bets),
+    most: keno
+      ? mostKeno((bets as KenoBet[]).map((bet) => ({ picks: bet.picks, top: payout(bet.stake, bet.odds) })))
+      : mostPaid(sportOf(Number(row.race_id)), bets as RaceBet[]),
     state: state(),
     due,
     paidOn: row.paid_at === null ? null : localTime(Number(row.paid_at)),
@@ -114,7 +146,7 @@ function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, close
 }
 
 /**
- * Writes down that the customer has been given the cash. The account was credited when the race ended, so this moves
+ * Writes down that the customer has been given the cash. The account was credited when the race or draw ended, so this moves
  * no credits. Only the first call for a ticket works, so a copy is worth nothing.
  */
 export async function payTicket(db: Db, userId: number, code: string, now: number) {
@@ -128,8 +160,9 @@ export async function payTicket(db: Db, userId: number, code: string, now: numbe
 /** Takes a ticket back while betting is still open. The stake returns to the account, and the cash to the customer. */
 export async function cancelTicket(db: Db, userId: number, code: string, now: number) {
   await db.transaction(async (db) => {
-    const row = await db.get('SELECT id, race_id FROM tickets WHERE code = $1 AND user_id = $2 AND paid_at IS NULL', code, userId);
-    if (!row || now >= (await scheduleOf(db, Number(row.race_id))).closesAt) {
+    const row = await db.get('SELECT * FROM tickets WHERE code = $1 AND user_id = $2 AND paid_at IS NULL', code, userId);
+    const schedule = row && (row.draw_id === null ? await scheduleOf(db, Number(row.race_id)) : drawSchedule(Number(row.draw_id)));
+    if (!schedule || now >= schedule.closesAt) {
       throw new BetError('A ticket can only be cancelled before betting closes.');
     }
     const bets = await openBets(db, 'ticket_id', Number(row.id));

@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { decimal } from '@/lib/format';
-import type { Selection } from '@/lib/racing';
+import { BET_TYPE, decimal } from '@/lib/format';
+import { oddsFor } from '@/lib/payout';
 import type { Room } from '@/lib/room';
+import { runnersOf, SIZE, SPORTS, type BetType, type Selection } from '@/lib/sports';
 import { Trap } from './Trap';
 
 type Props = {
@@ -14,71 +15,88 @@ type Props = {
   onPick?: (bet: Selection) => void;
 };
 
-export const oddsOf = (room: Room, s: Selection) =>
-  s.type === 'EXACTA' || s.type === 'QUINELLA'
-    ? room[s.type === 'EXACTA' ? 'exacta' : 'quinella'].find((e) => e.first === s.first && e.second === s.second)!.odds
-    : room.runners[s.first - 1][s.type === 'WIN' ? 'win' : 'place'];
+export const oddsOf = (room: Room, bet: Selection) => oddsFor(room, bet)!;
 
-export const sameBet = (a: Selection, b: Selection) =>
-  a.type === b.type && a.first === b.first && a.second === b.second;
+export const sameBet = (a: Selection, b: Selection) => a.type === b.type && runnersOf(a).join() === runnersOf(b).join();
 
-type Pair = { first: number | null; second: number | null };
-type Market = 'single' | 'quinella' | 'exacta';
+const NTH = ['1st', '2nd', '3rd'];
+const WORDS = ['first', 'second', 'third'];
+/** Bets on one runner are side by side on the first tab. */
+type Market = 'SINGLE' | BetType;
 
-const MARKETS: Record<Market, { name: string; rule: string }> = {
-  single: {
-    name: 'Win and place', rule: 'One dog. Win: your dog finishes first. Place: your dog finishes first or second.',
-  },
-  quinella: { name: 'Quinella', rule: 'Two dogs. They finish first and second, in any order.' },
-  exacta: { name: 'Exacta', rule: 'Two dogs. They finish first and second, in the order you pick.' },
-};
+function nameOf(market: Market, singles: BetType[]) {
+  if (market !== 'SINGLE') return BET_TYPE[market];
+  const names = singles.map((type, i) => (i > 0 ? BET_TYPE[type].toLowerCase() : BET_TYPE[type]));
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
 
-/** The dogs and their odds. Give it the race id as its key, so that a half-made pair is not carried over. */
+function ruleOf(market: Market, one: string, many: string, singles: BetType[]) {
+  switch (market) {
+    case 'QUINELLA': return `Two ${many}. They finish first and second, in any order.`;
+    case 'EXACTA': return `Two ${many}. They finish first and second, in the order you pick.`;
+    case 'TRIFECTA': return `Three ${many}. They finish first, second and third, in the order you pick.`;
+    default: return `One ${one}. Win: it finishes first. Place: first or second.${singles.includes('SHOW') ? ' Show: first, second or third.' : ''}`;
+  }
+}
+
+/** The runners and their odds. Give it the race id as its key, so that a half-made bet is not carried over. */
 export function Racecard({ room, open, picked, onPick }: Props) {
-  const [market, setMarket] = useState<Market>('single');
-  const [pair, setPair] = useState<Pair>({ first: null, second: null });
+  const { one, many, One, number, bets } = SPORTS[room.sport];
+  const singles = bets.filter((type) => SIZE[type] === 1);
+  const [market, setMarket] = useState<Market>('SINGLE');
+  // For bets on several: who has been picked so far, by place. A quinella fills them from the left.
+  const [chosen, setChosen] = useState<(number | null)[]>([]);
+  const size = market === 'SINGLE' ? 0 : SIZE[market];
+  const at = (place: number) => chosen[place] ?? null;
 
   const show = (next: Market) => {
     setMarket(next);
-    setPair({ first: null, second: null });
+    setChosen([]);
+  };
+  const isPicked = (bet: Selection) => picked.some((other) => sameBet(other, bet));
+
+  /** The whole bet, once every place is filled. In a quinella it makes no difference who was picked first. */
+  const betOf = (runners: (number | null)[]): Selection | null => {
+    if (market === 'SINGLE' || runners.includes(null)) return null;
+    const [first, second, third] = market === 'QUINELLA' ? runners.toSorted((a, b) => a! - b!) : runners;
+    return { type: market, first: first!, second, ...(size === 3 && { third }) };
   };
 
-  /** In a quinella it makes no difference which dog was picked first. */
-  const bothOf = (a: number, b: number): Selection =>
-    market === 'exacta'
-      ? { type: 'EXACTA', first: a, second: b }
-      : { type: 'QUINELLA', first: Math.min(a, b), second: Math.max(a, b) };
+  /** Puts a runner in a place, and takes it out of any other. */
+  const filled = (place: number, n: number) =>
+    Array.from({ length: size }, (_, i) => (i === place ? n : at(i) === n ? null : at(i)));
 
-  const choosePair = (slot: 'first' | 'second', trap: number) => {
-    const other = slot === 'first' ? 'second' : 'first';
-    const next = { ...pair, [slot]: pair[slot] === trap ? null : trap };
-    if (next[other] === trap) next[other] = null;
-    const { first, second } = next;
-    const whole = first !== null && second !== null;
-    setPair(whole ? { first: null, second: null } : next);
-    if (whole) onPick?.(bothOf(first, second));
+  const choose = (place: number, n: number) => {
+    const next = filled(place, n);
+    if (at(place) === n) next[place] = null;
+    const bet = betOf(next);
+    setChosen(bet ? [] : next);
+    if (bet) onPick?.(bet);
   };
 
-  /** One button for a quinella, as the order doesn't matter. Once a dog is picked, the others show the odds with it. */
-  const pairButton = (slot: 'first' | 'second', { trap, name }: { trap: number; name: string }) => {
-    const other = market === 'quinella' ? pair.first : pair[slot === 'first' ? 'second' : 'first'];
-    const chosen = pair[slot] === trap;
-    const bet = other === null || other === trap ? null : slot === 'first' && market === 'exacta' ? bothOf(trap, other) : bothOf(other, trap);
+  const placeButton = (column: number, { trap, name }: { trap: number; name: string }) => {
+    const anyOrder = market === 'QUINELLA';
+    const place = anyOrder && at(0) !== null && at(0) !== trap ? 1 : column;
+    const here = at(place) === trap;
+    const bet = here ? null : betOf(filled(place, trap));
     const odds = bet && decimal(oddsOf(room, bet));
-    const place = market === 'quinella' ? 'in the first two' : slot;
     return (
-      <td className="odds-cell" key={slot}>
+      <td className="odds-cell" key={column}>
         <button
-          type="button" className="odds" disabled={!open}
-          aria-pressed={chosen || (bet !== null && picked.some((line) => sameBet(line, bet)))}
-          aria-label={`${name} to finish ${place}${odds ? `, odds ${odds}` : ''}`}
-          onClick={() => choosePair(market === 'quinella' && pair.first !== null && !chosen ? 'second' : slot, trap)}
+          type="button" className="odds" disabled={!open} aria-pressed={here || (bet !== null && isPicked(bet))}
+          aria-label={`${name} to finish ${anyOrder ? 'in the first two' : WORDS[column]}${odds ? `, odds ${odds}` : ''}`}
+          onClick={() => choose(place, trap)}
         >
-          {odds ?? (market === 'quinella' ? 'Pick' : slot === 'first' ? '1st' : '2nd')}
+          {odds ?? (anyOrder ? 'Pick' : NTH[column])}
         </button>
       </td>
     );
   };
+
+  const columns = market === 'SINGLE' ? singles.map((type) => BET_TYPE[type])
+    : market === 'QUINELLA' ? ['First two'] : NTH.slice(0, size);
+  const markets: Market[] = ['SINGLE', ...bets.filter((type) => SIZE[type] > 1)];
+  const soFar = chosen.filter((n) => n !== null).map((n) => room.runners[n - 1].name);
 
   return (
     <section className="panel" aria-labelledby="card-title">
@@ -86,44 +104,44 @@ export function Racecard({ room, open, picked, onPick }: Props) {
         <h2 id="card-title">Racecard</h2>
         {onPick && (
           <div className="switch" role="group" aria-label="Bet type">
-            {(Object.keys(MARKETS) as Market[]).map((key) => (
+            {markets.map((key) => (
               <button key={key} type="button" aria-pressed={market === key} onClick={() => show(key)}>
-                {MARKETS[key].name}
+                {nameOf(key, singles)}
               </button>
             ))}
           </div>
         )}
       </div>
-      <p className="muted">{MARKETS[market].rule}</p>
+      <p className="muted">
+        {ruleOf(market, one, many, singles)}
+        {soFar.length > 0 && ` Picked: ${soFar.join(', ')}.`}
+      </p>
       <table>
         <thead>
           <tr>
-            <th>Trap</th>
-            <th>Dog</th>
-            {{ single: ['Win', 'Place'], quinella: ['First two'], exacta: ['1st', '2nd'] }[market].map((title) => (
-              <th className="odds-cell" key={title}>{title}</th>
-            ))}
+            <th>{number === 'Trap' ? 'Trap' : 'No.'}</th>
+            <th>{One}</th>
+            {columns.map((title) => <th className="odds-cell" key={title}>{title}</th>)}
           </tr>
         </thead>
         <tbody>
           {room.runners.map((runner) => (
             <tr key={runner.trap}>
-              <td><Trap n={runner.trap} /></td>
+              <td><Trap n={runner.trap} sport={room.sport} /></td>
               <td>
                 <strong className="dog-name">{runner.name}</strong>
                 <span className="sub">Form {runner.form.join(' ')}</span>
               </td>
-              {market === 'single'
-                ? (['WIN', 'PLACE'] as const).map((type) => {
+              {market === 'SINGLE'
+                ? singles.map((type) => {
                     const bet = { type, first: runner.trap, second: null };
                     const odds = decimal(oddsOf(room, bet));
                     return (
                       <td className="odds-cell" key={type}>
                         {onPick ? (
                           <button
-                            type="button" className="odds" disabled={!open}
-                            aria-pressed={picked.some((other) => sameBet(other, bet))}
-                            aria-label={`${runner.name} to ${type === 'WIN' ? 'win' : 'place'}, odds ${odds}`}
+                            type="button" className="odds" disabled={!open} aria-pressed={isPicked(bet)}
+                            aria-label={`${runner.name} to ${BET_TYPE[type].toLowerCase()}, odds ${odds}`}
                             onClick={() => onPick(bet)}
                           >
                             {odds}
@@ -134,7 +152,7 @@ export function Racecard({ room, open, picked, onPick }: Props) {
                       </td>
                     );
                   })
-                : (market === 'quinella' ? (['first'] as const) : (['first', 'second'] as const)).map((slot) => pairButton(slot, runner))}
+                : columns.map((_, column) => placeButton(column, runner))}
             </tr>
           ))}
         </tbody>

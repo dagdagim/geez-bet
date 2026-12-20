@@ -6,13 +6,15 @@ import { after } from 'next/server';
 import type { FormState } from '@/app/actions';
 import type { Role } from '@/lib/accounts';
 import {
-  acceptDeposit, addAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveDog, setBlocked, setHouse, setPaused, setRole, setRules,
-  voidBet, voidRace,
+  acceptDeposit, addAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveAnimal, setBlocked, setHouse, setKeno,
+  setAccess, setPaused, setRole, setRules, voidBet, voidDraw, voidRace,
 } from '@/lib/admin';
 import { getDb, type Db } from '@/lib/db';
+import { isGame } from '@/lib/games';
 import { parseStake } from '@/lib/format';
 import { requireAdmin } from '@/lib/session';
-import { closeDeposit, connectBot, removeBot, sendTest } from '@/lib/telegram';
+import { SPORTS, type Sport } from '@/lib/sports';
+import { closeDeposit, closeRequest, connectBot, removeBot, sendTest } from '@/lib/telegram';
 
 type Admin = { id: number; name: string };
 
@@ -36,6 +38,8 @@ const money = (form: FormData, key: string) => parseStake(text(form, key)) ?? Na
 /** 0 is nobody's. */
 const id = (form: FormData) => (Number.isSafeInteger(number(form, 'id')) ? number(form, 'id') : 0);
 
+const sportIn = (form: FormData): Sport => (text(form, 'sport') === 'horses' ? 'horses' : 'dogs');
+
 function roleOf(form: FormData): Role {
   const role = text(form, 'role');
   if (role !== 'player' && role !== 'admin') throw new AdminError('Pick a role.');
@@ -43,29 +47,49 @@ function roleOf(form: FormData): Role {
 }
 
 export async function pauseRacing(_: FormState, form: FormData) {
-  return run((db, admin, now) => setPaused(db, admin, now, text(form, 'paused') === 'yes'));
+  return run((db, admin, now) => setPaused(db, admin, now, sportIn(form), text(form, 'paused') === 'yes'));
 }
 
 export async function cancelRace(_: FormState, form: FormData) {
   return run((db, admin, now) => voidRace(db, admin, now, id(form)));
 }
 
+export async function cancelDraw(_: FormState, form: FormData) {
+  return run((db, admin, now) => voidDraw(db, admin, now, id(form)));
+}
+
+export async function saveKeno(_: FormState, form: FormData) {
+  return run((db, admin, now) =>
+    setKeno(db, admin, now, { open: form.get('open') === 'on', share: number(form, 'share'), maxStake: money(form, 'maxStake') }),
+  );
+}
+
+/** Answers a place that asked to sell a game, or changes its mind about one later. */
+export async function decideGame(_: FormState, form: FormData) {
+  return run(async (db, admin, now) => {
+    const game = text(form, 'game');
+    if (!isGame(game)) throw new AdminError('There is no such game.');
+    const done = await setAccess(db, admin, now, id(form), game, text(form, 'allowed') === 'yes', text(form, 'asked') === 'yes');
+    after(() => closeRequest(db, id(form), game, admin.name));
+    return done;
+  });
+}
+
 export async function saveRules(_: FormState, form: FormData) {
   return run((db, admin, now) =>
-    setRules(db, admin, now, {
+    setRules(db, admin, now, sportIn(form), {
       betting: Math.round(number(form, 'betting') * 1000),
       results: Math.round(number(form, 'results') * 1000),
-      margins: {
-        win: number(form, 'win'), place: number(form, 'place'),
-        quinella: number(form, 'quinella'), exacta: number(form, 'exacta'),
-      },
+      margins: Object.fromEntries(
+        SPORTS[sportIn(form)].bets.map((type) => [type.toLowerCase(), number(form, type.toLowerCase())]),
+      ),
     }),
   );
 }
 
-export async function editDog(_: FormState, form: FormData) {
+export async function editAnimal(_: FormState, form: FormData) {
   return run((db, admin, now) =>
-    saveDog(db, admin, now, text(form, 'old') || null, {
+    saveAnimal(db, admin, now, sportIn(form), text(form, 'old') || null, {
       name: text(form, 'name'),
       active: form.get('active') === 'on',
       speed: number(form, 'speed'),

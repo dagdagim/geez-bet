@@ -1,24 +1,42 @@
 # GreyHouse
 
-Greyhound race betting for betting places. A new race runs every 90 seconds, unless an admin changes the timing.
+Greyhound races, horse races and Keno for betting places. A dog race runs every 90 seconds and a horse race every 2
+minutes, unless an admin changes the timing, and there is a Keno draw every 3 minutes. The races are made up by the site:
+nobody bets on a real race.
 
 - **Admin** (`/admin`) controls everything: races, timing, odds, dogs, accounts, balances, bets, settings, and a log of
   every change.
-- **Players** (`/`) run a place of their own. They take cash from customers and sell them printed tickets. The stake
+- **Players** run a place of their own. They take cash from customers and sell them printed tickets. The stake
   comes out of the player's balance and winnings go into it when the race ends. Scanning a ticket says whether it won,
   and the player hands over the cash.
-- **Anyone else** who opens `/` gets the odds and the races, for a TV on the wall.
+- **Anyone else** who opens the site gets the odds and the races, for a TV on the wall.
 
-There are four kinds of bet:
+Dog races are at `/`, horse races at `/horses` and Keno at `/keno`. Small cards at the bottom of each game lead to the
+other two.
 
-| Bet | Dogs | Wins when |
-| --- | --- | --- |
-| Win | 1 | It finishes first. |
-| Place | 1 | It finishes first or second. |
-| Quinella | 2 | They finish first and second, in any order. |
-| Exacta | 2 | They finish first and second, in the order picked. |
+The bets on a race are the usual ones at a real track. Six dogs run in a dog race and eight horses in a horse race.
 
-When betting closes the race fills the screen, and then it is back to the odds.
+| Bet | Runners | Wins when | Dogs | Horses |
+| --- | --- | --- | --- | --- |
+| Win | 1 | It finishes first. | Yes | Yes |
+| Place | 1 | It finishes first or second. | Yes | Yes |
+| Show | 1 | It finishes first, second or third. | | Yes |
+| Quinella | 2 | They finish first and second, in any order. | Yes | Yes |
+| Exacta | 2 | They finish first and second, in the order picked. | Yes | Yes |
+| Trifecta | 3 | They finish first, second and third, in the order picked. | | Yes |
+
+A trifecta can pay up to 500 times the stake.
+
+**Keno** (`/keno`): the customer picks 1 to 10 numbers from 80, and 20 are drawn. What they win depends on how many of
+theirs come up, and is printed on the ticket. Tickets, scanning, balances and figures are the same as for races. On the
+admin Keno page an admin sets the house's share and the largest stake, and can make a draw void. A voice calls each
+number as it is drawn.
+
+**Asking for a game**: every place can sell dog races. Horse races and Keno each need the admin's approval. A place asks
+on that game's page, for one or both, and the admin approves or refuses on the admin Requests page, on the place's
+account page, or in the Telegram group. An admin can stop a game for a place later; tickets it has sold are still paid.
+
+When betting closes the race or draw fills the screen, and then it is back to the odds.
 
 Needs Node.js 24 or newer and a PostgreSQL database. Write its address in a file called `.env.local` here. Spaces and
 signs in a name or password are written as in a web address, such as `%20` for a space. The tables are made by themselves.
@@ -64,7 +82,7 @@ the difference is what a player earns. Credits can't be turned back into money.
 
 ### In a Telegram group
 
-Payments can also be decided in a Telegram group. This needs the site to be online, as Telegram has to reach it.
+Payments and requests for horse races or Keno can also be decided in a Telegram group. This needs the site to be online, as Telegram has to reach it.
 
 1. Send `/newbot` to [@BotFather](https://t.me/BotFather) and paste the token it gives you on the Settings page.
 2. Make a group, press "Pick the group in Telegram" on the Settings page, and pick it.
@@ -122,28 +140,34 @@ Vercel's free plan is for personal, non-commercial sites only.
 ## Where things are
 
 - `lib/db.ts`: the PostgreSQL connection and its tables
-- `lib/racing.ts`: odds, draw and bet rules
+- `lib/sports.ts`: what differs between dog and horse races
+- `lib/racing.ts`, `lib/payout.ts`: odds, draw and bet rules
 - `lib/schedule.ts`: which race is on, and the rules it runs by
+- `lib/keno-rules.ts`, `lib/keno.ts`: when Keno draws are, what they pay, and their numbers
+- `lib/games.ts`, `lib/game-access.ts`: which places may sell horse races and Keno
 - `lib/betting.ts`: checking bets, payouts and refunds
 - `lib/house.ts`: stake limits and the other settings
 - `lib/read-barcode.ts`: reading a barcode with a phone's camera, using [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
 - `scripts/phone.ts`, `lib/certificate.ts`: the site over HTTPS for a phone on the same Wi-Fi
 - `lib/tickets.ts`, `lib/barcode.ts`: selling, checking and paying tickets
 - `lib/deposits.ts`: payments that players send, for an admin to check
-- `lib/telegram.ts`, `app/telegram`: payments in a Telegram group
+- `lib/telegram.ts`, `app/telegram`: payments and requests in a Telegram group
 - `lib/sign-up.ts`, `lib/sms.ts`: joining with a code sent by SMS
 - `lib/admin.ts`: everything the admin pages read and change
-- `lib/dogs.ts`: the dogs a new database starts with
-- `lib/race-plan.ts`: where each dog is at every moment
+- `lib/dogs.ts`, `lib/horses.ts`: the dogs and horses a new database starts with
+- `lib/race-plan.ts`: where each runner is at every moment
 - `lib/race-view.ts`, `lib/race-ground.ts`: draw the race, camera and zoom, from the images in `public/race`
 - `lib/commentary.ts`: what the commentator says and when
-- `lib/race-sound.ts`: crowd, hare, traps, paws and commentator
+- `lib/race-sound.ts`: crowd, hare or bell, gates, feet and commentator
+- `lib/keno-sound.ts`: the voice that calls the Keno numbers
+- `lib/sound.ts`: what both of those share
 - `art/`: the scripts that made the pictures and recordings
 
-## The commentator and new dogs
+## The commentator and new runners
 
-Add and rename dogs on the admin Dogs page. The commentator has recorded lines for the 36 names in `lib/dogs.ts`, and
-calls any other dog by its trap: "Trap Four hits the front!" To record another name, add it to that file and run this.
+Add and rename dogs and horses on the admin Dogs and Horses pages. The commentator has recorded lines for the 36 names in `lib/dogs.ts`, and
+calls any other dog by its trap: "Trap Four hits the front!" Horses work the same way, with the 40 names in
+`lib/horses.ts` and "Number Four" for others. To record another name, add it to that file and run this.
 In Python 3.10 to 3.13:
 
 ```
@@ -151,7 +175,9 @@ pip install kokoro-onnx soundfile imageio-ffmpeg
 # put kokoro-v1.0.onnx and voices-v1.0.bin in art/kmodel, from
 # https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
 cd art
-python voice.py ../lib/dogs.ts ../public/race/voice ../lib/commentary-clips.json
+python voice.py dogs ../lib/dogs.ts ../public/race/voice ../lib/commentary-clips.json
+python voice.py horses ../lib/horses.ts ../public/race/voice ../lib/commentary-horses.json
+python keno_voice.py ../public/keno/numbers.mp3 ../lib/keno-clips.json   # the Keno numbers
 ```
 
 ## Credits
@@ -167,6 +193,10 @@ python voice.py ../lib/dogs.ts ../public/race/voice ../lib/commentary-clips.json
 - `sound/crowd` is cut from
   [Large crowd, medium distance](https://commons.wikimedia.org/wiki/File:360703_eguobyte_large-crowd-medium-distance-stereo.wav)
   by eguobyte (CC0). The paws, traps and hare were made for this site.
-- The stadium, traps, rail and winning post were modelled and rendered for this site in Blender. `sand`, `grass` and
+- `horse-1` to `horse-8` and `horse-shadow` are made from Eadweard Muybridge's photographs of a galloping horse
+  (Animal Locomotion, plate 626, 1887), which are in the public domain. Coats, jockeys' silks, saddle cloths and tack
+  were added for this site.
+- The hooves and the starting bell were made for this site.
+- The stadium, traps, starting gate, rail and winning post were modelled and rendered for this site in Blender. `sand`, `grass` and
   the concrete and metal surfaces are from [Poly Haven](https://polyhaven.com) (CC0).
-- The commentator is a synthetic voice, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0).
+- The commentator and the Keno caller are a synthetic voice, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0).
