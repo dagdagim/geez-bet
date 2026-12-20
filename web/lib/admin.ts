@@ -1,11 +1,10 @@
 // Everything the admin pages read and change. Every change is written to the log in the same transaction.
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import { createUser, isUsername, resetPassword, type Role } from './accounts.ts';
 import { getRace, isVoid, keepRace, openBets, readBets, refund, settleBets, type Bet } from './betting.ts';
-import { transaction } from './db.ts';
+import type { Db, Queries } from './db.ts';
 import { CREDITS_PER_BIRR, isUsed, readReference } from './deposits.ts';
-import { credits, METHOD, startOfDay } from './format.ts';
+import { credits, METHOD, startOfDay, zoneOffset } from './format.ts';
 import { getHouse, saveHouse, type House } from './house.ts';
 import { FIELD, raceNumber, type Dog, type Rules } from './racing.ts';
 import { changeRules, nextRules, raceIdAt, scheduleOf } from './schedule.ts';
@@ -17,10 +16,10 @@ type Admin = { id: number; name: string };
 export const PAGE = 50;
 
 /** Makes a change and writes down who did what. `work` returns the sentence for the log. */
-function act(db: DatabaseSync, admin: Admin, now: number, work: () => string) {
-  return transaction(db, () => {
-    const action = work();
-    db.prepare('INSERT INTO admin_log (at, admin, action) VALUES (?, ?, ?)').run(now, admin.name, action);
+async function act(db: Db, admin: Admin, now: number, work: (db: Queries) => string | Promise<string>) {
+  return db.transaction(async (db) => {
+    const action = await work(db);
+    await db.run('INSERT INTO admin_log (at, admin, action) VALUES ($1, $2, $3)', now, admin.name, action);
     return action;
   });
 }
@@ -34,40 +33,39 @@ const readMoney = (row: Record<string, unknown>): Money => ({
   bets: Number(row.bets), staked: Number(row.staked), paid: Number(row.paid),
 });
 
-export function overview(db: DatabaseSync, now: number) {
-  settleBets(db, now);
+export async function overview(db: Db, now: number) {
+  await settleBets(db, now);
   const today = startOfDay(now);
-  const dayOf = "date(placed_at / 1000, 'unixepoch', 'localtime')";
-  const users = db
-    .prepare('SELECT count(*) AS total, coalesce(sum(created_at >= ?), 0) AS fresh, coalesce(sum(balance), 0) AS held FROM users')
-    .get(today)!;
-  const open = db.prepare("SELECT count(*) AS bets, coalesce(sum(stake), 0) AS staked FROM bets WHERE status = 'OPEN'").get()!;
-  const days = db
-    .prepare(
-      `SELECT ${dayOf} AS day, ${MONEY} FROM bets
-       WHERE status IN ('WON', 'LOST') AND placed_at >= ? GROUP BY day ORDER BY day DESC`,
-    )
-    .all(startOfDay(now - 13 * 86_400_000))
-    .map((row) => ({ ...readMoney(row), day: String(row.day) }));
+  const users = (await db.get(
+    `SELECT count(*) AS total, count(*) FILTER (WHERE created_at >= $1) AS fresh, coalesce(sum(balance), 0) AS held
+     FROM users`,
+    today,
+  ))!;
+  const open = (await db.get("SELECT count(*) AS bets, coalesce(sum(stake), 0) AS staked FROM bets WHERE status = 'OPEN'"))!;
+  const days = await db.all(
+    `SELECT to_char(to_timestamp((placed_at + $1) / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, ${MONEY} FROM bets
+     WHERE status IN ('WON', 'LOST') AND placed_at >= $2 GROUP BY 1 ORDER BY 1 DESC`,
+    zoneOffset(now), startOfDay(now - 13 * 86_400_000),
+  );
   return {
     users: Number(users.total),
     newToday: Number(users.fresh),
     held: Number(users.held),
     open: { bets: Number(open.bets), staked: Number(open.staked) },
-    all: readMoney(db.prepare(`SELECT ${MONEY} FROM bets WHERE status IN ('WON', 'LOST')`).get()!),
+    all: readMoney((await db.get(`SELECT ${MONEY} FROM bets WHERE status IN ('WON', 'LOST')`))!),
     today: readMoney(
-      db.prepare(`SELECT ${MONEY} FROM bets WHERE status IN ('WON', 'LOST') AND placed_at >= ?`).get(today)!,
+      (await db.get(`SELECT ${MONEY} FROM bets WHERE status IN ('WON', 'LOST') AND placed_at >= $1`, today))!,
     ),
-    days,
+    days: days.map((row) => ({ ...readMoney(row), day: String(row.day) })),
   };
 }
 
 /** The race on now, with what has been bet on each dog. The result is left out, for admins too. */
-export function raceBook(db: DatabaseSync, now: number) {
-  const id = raceIdAt(db, now);
+export async function raceBook(db: Queries, now: number) {
+  const id = await raceIdAt(db, now);
   if (id === null) return null;
-  const race = getRace(db, id);
-  const bets = db.prepare("SELECT type, first, stake, odds FROM bets WHERE race_id = ? AND status <> 'VOID'").all(id);
+  const race = await getRace(db, id);
+  const bets = await db.all("SELECT type, first, stake, odds FROM bets WHERE race_id = $1 AND status <> 'VOID'", id);
   const total = (type: string, trap?: number) => {
     const some = bets.filter((b) => b.type === type && (trap === undefined || b.first === trap));
     return {
@@ -78,8 +76,8 @@ export function raceBook(db: DatabaseSync, now: number) {
   return {
     id,
     number: raceNumber(id),
-    schedule: scheduleOf(db, id),
-    void: isVoid(db, id),
+    schedule: await scheduleOf(db, id),
+    void: await isVoid(db, id),
     bets: bets.length,
     staked: bets.reduce((sum, b) => sum + Number(b.stake), 0),
     runners: race.runners.map((r) => ({
@@ -93,41 +91,41 @@ export function raceBook(db: DatabaseSync, now: number) {
 
 // ------------------------------------------------------------------ races
 
-export function setPaused(db: DatabaseSync, admin: Admin, now: number, paused: boolean) {
-  return act(db, admin, now, () => {
-    changeRules(db, now, { paused });
+export async function setPaused(db: Db, admin: Admin, now: number, paused: boolean) {
+  return act(db, admin, now, async (db) => {
+    await changeRules(db, now, { paused });
     return paused ? 'Paused racing after the current race.' : 'Started racing again.';
   });
 }
 
 /** Cancels the race on now and returns every stake. Not possible once bets have been paid. */
-export function voidRace(db: DatabaseSync, admin: Admin, now: number, raceId: number) {
-  return act(db, admin, now, () => {
-    if (raceId !== raceIdAt(db, now) || now >= scheduleOf(db, raceId).settlesAt) {
+export async function voidRace(db: Db, admin: Admin, now: number, raceId: number) {
+  return act(db, admin, now, async (db) => {
+    if (raceId !== await raceIdAt(db, now) || now >= (await scheduleOf(db, raceId)).settlesAt) {
       throw new AdminError('That race has already finished, so it can’t be made void.');
     }
-    if (isVoid(db, raceId)) throw new AdminError('That race is already void.');
-    keepRace(db, getRace(db, raceId));
-    db.prepare('UPDATE races SET void = 1 WHERE id = ?').run(raceId);
-    const bets = openBets(db, 'race_id', raceId);
-    const total = refund(db, bets);
+    if (await isVoid(db, raceId)) throw new AdminError('That race is already void.');
+    await keepRace(db, await getRace(db, raceId));
+    await db.run('UPDATE races SET void = true WHERE id = $1', raceId);
+    const bets = await openBets(db, 'race_id', raceId);
+    const total = await refund(db, bets);
     return `Made race ${raceNumber(raceId)} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
   });
 }
 
-export function voidBet(db: DatabaseSync, admin: Admin, now: number, betId: number) {
-  settleBets(db, now); // so that a bet on a finished race is paid, not refunded
-  return act(db, admin, now, () => {
-    const bets = openBets(db, 'id', betId);
+export async function voidBet(db: Db, admin: Admin, now: number, betId: number) {
+  await settleBets(db, now); // so that a bet on a finished race is paid, not refunded
+  return act(db, admin, now, async (db) => {
+    const bets = await openBets(db, 'id', betId);
     if (bets.length === 0) throw new AdminError('Only open bets can be refunded. This one is finished.');
-    const total = credits(refund(db, bets));
-    return `Refunded bet ${betId} of ${nameOf(db, bets[0].user_id)}, ${total} credits.`;
+    const total = credits(await refund(db, bets));
+    return `Refunded bet ${betId} of ${await nameOf(db, bets[0].user_id)}, ${total} credits.`;
   });
 }
 
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`;
 
-export function setRules(db: DatabaseSync, admin: Admin, now: number, change: Omit<Rules, 'dogs'>) {
+export async function setRules(db: Db, admin: Admin, now: number, change: Omit<Rules, 'dogs'>) {
   const { betting, results, margins } = change;
   const within = (value: number, low: number, high: number) => Number.isFinite(value) && value >= low && value <= high;
   if (!within(betting, 15_000, 3_600_000)) throw new AdminError('Betting time must be from 15 to 3,600 seconds.');
@@ -135,8 +133,8 @@ export function setRules(db: DatabaseSync, admin: Admin, now: number, change: Om
   if (![margins.win, margins.place, margins.quinella, margins.exacta].every((m) => within(m, 0, 50))) {
     throw new AdminError('Margins must be from 0 to 50 percent.');
   }
-  return act(db, admin, now, () => {
-    changeRules(db, now, { betting, results, margins });
+  return act(db, admin, now, async (db) => {
+    await changeRules(db, now, { betting, results, margins });
     return `Set betting to ${betting / 1000}s, result to ${results / 1000}s, margins to ${margins.win}% win, ${margins.place}% place, ${margins.quinella}% quinella, ${margins.exacta}% exacta.`;
   });
 }
@@ -144,7 +142,7 @@ export function setRules(db: DatabaseSync, admin: Admin, now: number, change: Om
 // ------------------------------------------------------------------ dogs
 
 /** Adds a dog, or changes the one called `name`. */
-export function saveDog(db: DatabaseSync, admin: Admin, now: number, name: string | null, dog: Dog) {
+export async function saveDog(db: Db, admin: Admin, now: number, name: string | null, dog: Dog) {
   if (!/^[\p{L}\d][\p{L}\d '’-]{1,23}$/u.test(dog.name)) {
     throw new AdminError('A dog’s name needs 2 to 24 letters, numbers, spaces, hyphens or apostrophes.');
   }
@@ -154,8 +152,8 @@ export function saveDog(db: DatabaseSync, admin: Admin, now: number, name: strin
   if (!Number.isInteger(dog.trapPreference) || dog.trapPreference < 1 || dog.trapPreference > FIELD) {
     throw new AdminError('The favourite trap must be from 1 to 6.');
   }
-  return act(db, admin, now, () => {
-    const { dogs } = nextRules(db).rules;
+  return act(db, admin, now, async (db) => {
+    const { dogs } = (await nextRules(db)).rules;
     const at = name === null ? dogs.length : dogs.findIndex((d) => d.name === name);
     if (at === -1) throw new AdminError('That dog is no longer in the kennel.');
     if (dogs.some((d, i) => i !== at && d.name.toLowerCase() === dog.name.toLowerCase())) {
@@ -164,7 +162,7 @@ export function saveDog(db: DatabaseSync, admin: Admin, now: number, name: strin
     const next = [...dogs];
     next[at] = dog;
     if (next.filter((d) => d.active).length < FIELD) throw new AdminError('At least 6 dogs must be racing.');
-    changeRules(db, now, { dogs: next });
+    await changeRules(db, now, { dogs: next });
     if (name === null) return `Added the dog ${dog.name}.`;
     return `Changed the dog ${name}${dog.name === name ? '' : `, now called ${dog.name}`}. ${dog.active ? 'Racing' : 'Resting'}.`;
   });
@@ -183,9 +181,9 @@ const say = (value: string | number | boolean) => {
   return credits(value);
 };
 
-export function setHouse(db: DatabaseSync, admin: Admin, now: number, change: Partial<House>) {
-  return act(db, admin, now, () => {
-    const before = getHouse(db);
+export async function setHouse(db: Db, admin: Admin, now: number, change: Partial<House>) {
+  return act(db, admin, now, async (db) => {
+    const before = await getHouse(db);
     const after = { ...before, ...change };
     const amounts = [after.minStake, after.maxStake, after.startBalance];
     if (!amounts.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 99_999_999)) {
@@ -200,7 +198,7 @@ export function setHouse(db: DatabaseSync, admin: Admin, now: number, change: Pa
     if (after.announcement.length > 200) throw new AdminError('Keep the announcement under 200 letters.');
     const changed = (Object.keys(SETTING) as (keyof House)[]).filter((key) => before[key] !== after[key]);
     if (changed.length === 0) throw new AdminError('Nothing has changed.');
-    saveHouse(db, change);
+    await saveHouse(db, change);
     return `Set ${changed.map((key) => `${SETTING[key]} to ${say(after[key])}`).join(', ')}.`;
   });
 }
@@ -220,115 +218,118 @@ const readPlayer = (row: Record<string, unknown>): Player => ({
   balance: Number(row.balance),
   createdAt: Number(row.created_at),
   role: row.role as Role,
-  blocked: row.blocked === 1,
+  blocked: Boolean(row.blocked),
   money: readMoney(row),
 });
 
-export function listPlayers(db: DatabaseSync, now: number, search: string, page: number) {
-  settleBets(db, now);
-  return db
-    .prepare(`${PLAYERS} WHERE instr(lower(name), lower(?)) > 0 GROUP BY users.id ORDER BY users.id DESC LIMIT ? OFFSET ?`)
-    .all(search, PAGE, (page - 1) * PAGE)
-    .map(readPlayer);
+export async function listPlayers(db: Db, now: number, search: string, page: number) {
+  await settleBets(db, now);
+  const rows = await db.all(
+    `${PLAYERS} WHERE strpos(lower(name), lower($1)) > 0 GROUP BY users.id ORDER BY users.id DESC LIMIT $2 OFFSET $3`,
+    search, PAGE, (page - 1) * PAGE,
+  );
+  return rows.map(readPlayer);
 }
 
-export function getPlayer(db: DatabaseSync, now: number, id: number) {
-  settleBets(db, now);
-  const row = db.prepare(`${PLAYERS} WHERE users.id = ? GROUP BY users.id`).get(id);
+export async function getPlayer(db: Db, now: number, id: number) {
+  await settleBets(db, now);
+  const row = await db.get(`${PLAYERS} WHERE users.id = $1 GROUP BY users.id`, id);
   return row ? readPlayer(row) : null;
 }
 
-function nameOf(db: DatabaseSync, id: number) {
-  const row = db.prepare('SELECT name FROM users WHERE id = ?').get(id);
+async function nameOf(db: Queries, id: number) {
+  const row = await db.get('SELECT name FROM users WHERE id = $1', id);
   if (!row) throw new AdminError('That player no longer exists.');
   return String(row.name);
 }
 
-export function adjustBalance(db: DatabaseSync, admin: Admin, now: number, id: number, amount: number, reason: string) {
+export async function adjustBalance(db: Db, admin: Admin, now: number, id: number, amount: number, reason: string) {
   if (!Number.isSafeInteger(amount) || amount === 0) throw new AdminError('Enter an amount, such as 50 or 12.50.');
-  return act(db, admin, now, () => {
-    const name = nameOf(db, id);
-    const changed = db.prepare('UPDATE users SET balance = balance + ? WHERE id = ? AND balance + ? >= 0').run(amount, id, amount);
-    if (changed.changes !== 1) throw new AdminError('They don’t have that many credits to take.');
+  return act(db, admin, now, async (db) => {
+    const name = await nameOf(db, id);
+    const changed = await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2 AND balance + $1 >= 0', amount, id);
+    if (changed !== 1) throw new AdminError('They don’t have that many credits to take.');
     const what = amount > 0 ? `Gave ${credits(amount)} credits to ${name}.` : `Took ${credits(-amount)} credits from ${name}.`;
     return reason ? `${what} Reason: ${reason}` : what;
   });
 }
 
-export function setBlocked(db: DatabaseSync, admin: Admin, now: number, id: number, blocked: boolean) {
+export async function setBlocked(db: Db, admin: Admin, now: number, id: number, blocked: boolean) {
   if (id === admin.id) throw new AdminError('You can’t block your own account.');
-  return act(db, admin, now, () => {
-    const name = nameOf(db, id);
-    db.prepare('UPDATE users SET blocked = ? WHERE id = ?').run(blocked ? 1 : 0, id);
-    if (blocked) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  return act(db, admin, now, async (db) => {
+    const name = await nameOf(db, id);
+    await db.run('UPDATE users SET blocked = $1 WHERE id = $2', blocked, id);
+    if (blocked) await db.run('DELETE FROM sessions WHERE user_id = $1', id);
     return blocked ? `Blocked ${name}.` : `Unblocked ${name}.`;
   });
 }
 
-export function setRole(db: DatabaseSync, admin: Admin, now: number, id: number, role: Role) {
+export async function setRole(db: Db, admin: Admin, now: number, id: number, role: Role) {
   // This also means there is always at least one admin left.
   if (id === admin.id) throw new AdminError('You can’t change your own role. Ask another admin.');
-  return act(db, admin, now, () => {
-    const name = nameOf(db, id);
-    db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+  return act(db, admin, now, async (db) => {
+    const name = await nameOf(db, id);
+    await db.run('UPDATE users SET role = $1 WHERE id = $2', role, id);
     return `Made ${name} ${role === 'admin' ? 'an admin' : `a ${role}`}.`;
   });
 }
 
 /** Makes an account for someone else. Returns its password, which is not kept anywhere. */
-export async function addAccount(db: DatabaseSync, admin: Admin, now: number, name: string, role: Role) {
+export async function addAccount(db: Db, admin: Admin, now: number, name: string, role: Role) {
   if (!isUsername(name)) throw new AdminError('Use 3 to 20 letters, numbers or underscores for the username.');
   const id = await createUser(db, name, randomUUID(), now);
   if (id === null) throw new AdminError('That username is taken. Try another.');
   const password = await resetPassword(db, id);
-  act(db, admin, now, () => {
-    db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+  await act(db, admin, now, async (db) => {
+    await db.run('UPDATE users SET role = $1 WHERE id = $2', role, id);
     return `Created the ${role} account ${name}.`;
   });
   return password;
 }
 
 /** Returns the new password, which is not kept anywhere. */
-export async function newPassword(db: DatabaseSync, admin: Admin, now: number, id: number) {
+export async function newPassword(db: Db, admin: Admin, now: number, id: number) {
   if (id === admin.id) throw new AdminError('You can’t reset your own password here.');
-  const name = nameOf(db, id);
+  const name = await nameOf(db, id);
   const password = await resetPassword(db, id);
-  act(db, admin, now, () => `Reset the password of ${name}.`);
+  await act(db, admin, now, () => `Reset the password of ${name}.`);
   return password;
 }
 
 // ------------------------------------------------------------------ payments
 
 /** The payment, if nobody has decided on it yet. */
-function waitingDeposit(db: DatabaseSync, id: number) {
-  const row = db
-    .prepare("SELECT user_id, name, method FROM deposits JOIN users ON users.id = user_id WHERE deposits.id = ? AND status = 'PENDING'")
-    .get(id);
+async function waitingDeposit(db: Queries, id: number) {
+  const row = await db.get(
+    "SELECT user_id, name, method FROM deposits JOIN users ON users.id = user_id WHERE deposits.id = $1 AND status = 'PENDING'", id,
+  );
   if (!row) throw new AdminError('That payment has already been accepted or refused.');
   return { userId: Number(row.user_id), name: String(row.name), method: METHOD[row.method as keyof typeof METHOD] };
 }
 
 /** Gives the player credits for money that has arrived. `amount` is the birr that arrived, whatever the player said. */
-export function acceptDeposit(db: DatabaseSync, admin: Admin, now: number, id: number, amount: number, typed: string) {
+export async function acceptDeposit(db: Db, admin: Admin, now: number, id: number, amount: number, typed: string) {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new AdminError('Enter the birr that arrived, such as 500.');
   const reference = readReference(typed);
   if (!reference) throw new AdminError('Enter the transaction ID from the payment. It stops the same payment being used twice.');
-  return act(db, admin, now, () => {
-    const { userId, name, method } = waitingDeposit(db, id);
+  return act(db, admin, now, async (db) => {
+    const { userId, name, method } = await waitingDeposit(db, id);
     const bought = amount * CREDITS_PER_BIRR;
-    if (isUsed(db, reference)) throw new AdminError(`Credits were already given for ${reference}. Refuse this one.`);
-    db.prepare("UPDATE deposits SET status = 'ACCEPTED', credited = ?, reference = ?, decided_at = ? WHERE id = ?")
-      .run(bought, reference, now, id);
-    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(bought, userId);
+    if (await isUsed(db, reference)) throw new AdminError(`Credits were already given for ${reference}. Refuse this one.`);
+    await db.run(
+      "UPDATE deposits SET status = 'ACCEPTED', credited = $1, reference = $2, decided_at = $3 WHERE id = $4",
+      bought, reference, now, id,
+    );
+    await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2', bought, userId);
     return `Accepted ${method} payment ${reference} from ${name}. ${credits(amount)} birr arrived, added ${credits(bought)} credits.`;
   });
 }
 
-export function refuseDeposit(db: DatabaseSync, admin: Admin, now: number, id: number, reason: string) {
+export async function refuseDeposit(db: Db, admin: Admin, now: number, id: number, reason: string) {
   if (!reason) throw new AdminError('Say why, so that the player knows what to do.');
-  return act(db, admin, now, () => {
-    const { name, method } = waitingDeposit(db, id);
-    db.prepare("UPDATE deposits SET status = 'REFUSED', note = ?, decided_at = ? WHERE id = ?").run(reason, now, id);
+  return act(db, admin, now, async (db) => {
+    const { name, method } = await waitingDeposit(db, id);
+    await db.run("UPDATE deposits SET status = 'REFUSED', note = $1, decided_at = $2 WHERE id = $3", reason, now, id);
     return `Refused a ${method} payment from ${name}. Reason: ${reason}`;
   });
 }
@@ -337,26 +338,24 @@ export function refuseDeposit(db: DatabaseSync, admin: Admin, now: number, id: n
 
 export const STATUSES = ['OPEN', 'WON', 'LOST', 'VOID'] as const;
 
-export function listAllBets(
-  db: DatabaseSync, now: number, filter: { status?: Bet['status']; userId?: number }, page: number,
-): (Bet & { userId: number; player: string; ticket: string | null })[] {
-  settleBets(db, now);
-  const rows = db
-    .prepare(
-      `SELECT bets.*, users.name AS player, tickets.code AS ticket
-       FROM bets JOIN users ON users.id = bets.user_id LEFT JOIN tickets ON tickets.id = bets.ticket_id
-       WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR bets.user_id = ?2) ORDER BY bets.id DESC LIMIT ?3 OFFSET ?4`,
-    )
-    .all(filter.status ?? null, filter.userId ?? null, PAGE, (page - 1) * PAGE);
-  return readBets(db, rows).map((bet, i) => ({
+export async function listAllBets(
+  db: Db, now: number, filter: { status?: Bet['status']; userId?: number }, page: number,
+): Promise<(Bet & { userId: number; player: string; ticket: string | null })[]> {
+  await settleBets(db, now);
+  const rows = await db.all(
+    `SELECT bets.*, users.name AS player, tickets.code AS ticket
+     FROM bets JOIN users ON users.id = bets.user_id LEFT JOIN tickets ON tickets.id = bets.ticket_id
+     WHERE ($1::text IS NULL OR status = $1) AND ($2::bigint IS NULL OR bets.user_id = $2)
+     ORDER BY bets.id DESC LIMIT $3 OFFSET $4`,
+    filter.status ?? null, filter.userId ?? null, PAGE, (page - 1) * PAGE,
+  );
+  return (await readBets(db, rows)).map((bet, i) => ({
     ...bet, userId: Number(rows[i].user_id), player: String(rows[i].player),
     ticket: rows[i].ticket === null ? null : String(rows[i].ticket),
   }));
 }
 
-export function readLog(db: DatabaseSync, page: number) {
-  return db
-    .prepare('SELECT * FROM admin_log ORDER BY id DESC LIMIT ? OFFSET ?')
-    .all(PAGE, (page - 1) * PAGE)
-    .map((row) => ({ id: Number(row.id), at: Number(row.at), admin: String(row.admin), action: String(row.action) }));
+export async function readLog(db: Queries, page: number) {
+  const rows = await db.all('SELECT * FROM admin_log ORDER BY id DESC LIMIT $1 OFFSET $2', PAGE, (page - 1) * PAGE);
+  return rows.map((row) => ({ id: Number(row.id), at: Number(row.at), admin: String(row.admin), action: String(row.action) }));
 }

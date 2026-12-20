@@ -20,7 +20,12 @@ There are four kinds of bet:
 
 When betting closes the race fills the screen, and then it is back to the odds.
 
-Needs Node.js 24 or newer.
+Needs Node.js 24 or newer and a PostgreSQL database. Write its address in a file called `.env.local` here. Spaces and
+signs in a name or password are written as in a web address, such as `%20` for a space. The tables are made by themselves.
+
+```
+DATABASE_URL=postgres://postgres:password@localhost:5432/greyhouse
+```
 
 ```
 npm install
@@ -75,16 +80,29 @@ A ticket's number is random. It can be paid only once, and only by the player wh
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `DATABASE_FILE` | `data/greyhouse.db` | Where accounts, bets, screenshots and the race secret are stored. |
-| `TZ` | The server's own | Time zone for tickets, daily totals and the admin pages, such as `Africa/Addis_Ababa`. |
+| `DATABASE_URL` | None | The PostgreSQL database, with accounts, bets, screenshots and the race secret. |
+| `TIME_ZONE` | The server's own | Time zone for tickets, daily totals and the admin pages, such as `Africa/Addis_Ababa`. |
 | `CAMERA_PORT` | `3443` | Port of the HTTPS address that `npm run phone` opens. |
 | `RACE_SECRET` | Made on first run | Decides every race. Anyone who has it can work out future results. |
 
-Keep the database on a disk that survives restarts and run one server. Hosts that wipe local files on each
-deploy need a hosted database instead. Use HTTPS in production: the sign-in cookie is not sent without it.
+Use HTTPS in production: the sign-in cookie is not sent without it. Back up the database: the balances are in there.
+
+`npm run import -- data/greyhouse.db` moves everything from the file that versions before PostgreSQL used.
+
+## Putting it on Vercel
+
+1. On Vercel, add this repository as a new project and set **Root Directory** to `web`.
+2. Under Storage, create a Neon PostgreSQL database in Frankfurt and connect it to the project. That sets `DATABASE_URL`.
+   `vercel.json` runs the site in Frankfurt too. Keep the two together, as every page asks the database several times.
+3. Under Settings, Environment Variables, set `TIME_ZONE` to `Africa/Addis_Ababa`. Vercel runs on UTC.
+4. Deploy. Then make the first admin from your own computer, with the new database's address for this one command:
+   `DATABASE_URL="postgres://…" npm run admin -- <username>`
+
+Vercel's free plan is for personal, non-commercial sites only.
 
 ## Where things are
 
+- `lib/db.ts`: the PostgreSQL connection and its tables
 - `lib/racing.ts`: odds, draw and bet rules
 - `lib/schedule.ts`: which race is on, and the rules it runs by
 - `lib/betting.ts`: checking bets, payouts and refunds

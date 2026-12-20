@@ -1,7 +1,6 @@
 // Money that players send by Telebirr or CBE. They report it here, and an admin checks it before it becomes credits.
 // Accepting and refusing are in lib/admin.ts, with everything else that goes in the admin log.
-import type { DatabaseSync } from 'node:sqlite';
-import { transaction } from './db.ts';
+import type { Db, Queries } from './db.ts';
 import { METHOD } from './format.ts';
 import { getHouse } from './house.ts';
 
@@ -28,7 +27,8 @@ export class DepositError extends Error {}
 
 /** What a player gets for each birr they send. */
 export const CREDITS_PER_BIRR = 2;
-export const MAX_SCREENSHOT = 5 * 1024 * 1024;
+/** Vercel takes no request over 4.5 MB. */
+export const MAX_SCREENSHOT = 4 * 1024 * 1024;
 export const MAX_WAITING = 3;
 
 /** One spelling for each transaction ID, so that a payment can't be used twice. Null if it can't be one. */
@@ -50,10 +50,10 @@ export function imageType(bytes: Uint8Array) {
 
 type Report = { method: string; amount: number; reference: string; screenshot: Uint8Array | null };
 
-export function sendDeposit(db: DatabaseSync, userId: number, report: Report, now: number) {
+export async function sendDeposit(db: Db, userId: number, report: Report, now: number) {
   const { amount, screenshot } = report;
   const method = report.method as Method;
-  if (!Object.hasOwn(METHOD, method) || !getHouse(db)[method]) throw new DepositError('Pick how you paid.');
+  if (!Object.hasOwn(METHOD, method) || !(await getHouse(db))[method]) throw new DepositError('Pick how you paid.');
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new DepositError('Enter the amount you sent as a number, such as 500 or 1250.50.');
   }
@@ -63,64 +63,65 @@ export function sendDeposit(db: DatabaseSync, userId: number, report: Report, no
   if (typed && !reference) {
     throw new DepositError('That is not a transaction ID. It has 8 to 20 letters and numbers, and is on your receipt.');
   }
-  if (screenshot && screenshot.length > MAX_SCREENSHOT) throw new DepositError('That picture is too big. The limit is 5 MB.');
+  if (screenshot && screenshot.length > MAX_SCREENSHOT) throw new DepositError('That picture is too big. The limit is 4 MB.');
   if (screenshot && !imageType(screenshot)) throw new DepositError('The screenshot must be a JPG, PNG or WebP picture.');
 
-  transaction(db, () => {
-    const waiting = db.prepare("SELECT reference FROM deposits WHERE user_id = ? AND status = 'PENDING'").all(userId);
+  await db.transaction(async (db) => {
+    const waiting = await db.all("SELECT reference FROM deposits WHERE user_id = $1 AND status = 'PENDING'", userId);
     if (reference && waiting.some((row) => row.reference === reference)) {
       throw new DepositError('You have already sent this payment. It is waiting for the admin.');
     }
     if (waiting.length >= MAX_WAITING) {
       throw new DepositError(`You have ${MAX_WAITING} payments waiting. Send more once the admin has checked them.`);
     }
-    if (reference && isUsed(db, reference)) throw new DepositError('That transaction ID has already been used.');
-    db.prepare('INSERT INTO deposits (user_id, method, amount, reference, sent_at, screenshot) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(userId, method, amount, reference, now, screenshot);
+    if (reference && await isUsed(db, reference)) throw new DepositError('That transaction ID has already been used.');
+    await db.run(
+      'INSERT INTO deposits (user_id, method, amount, reference, sent_at, screenshot) VALUES ($1, $2, $3, $4, $5, $6)',
+      userId, method, amount, reference, now, screenshot,
+    );
   });
 }
 
 /** Whether credits have already been given for this payment. */
-export const isUsed = (db: DatabaseSync, reference: string) =>
-  db.prepare("SELECT 1 FROM deposits WHERE reference = ? AND status = 'ACCEPTED'").get(reference) !== undefined;
+export const isUsed = async (db: Queries, reference: string) =>
+  (await db.get("SELECT 1 FROM deposits WHERE reference = $1 AND status = 'ACCEPTED'", reference)) !== undefined;
 
 /** Waiting payments come oldest first, finished ones newest first. */
-export function listDeposits(
-  db: DatabaseSync, filter: { waiting?: boolean; userId?: number }, limit: number, offset = 0,
-): Deposit[] {
+export async function listDeposits(
+  db: Queries, filter: { waiting?: boolean; userId?: number }, limit: number, offset = 0,
+): Promise<Deposit[]> {
   const { waiting = null, userId = null } = filter;
-  return db
-    .prepare(
-      `SELECT d.id, user_id, name, method, amount, credited, reference, screenshot IS NOT NULL AS pictured, status, note, sent_at,
-         (SELECT group_concat(DISTINCT u.name) FROM deposits other JOIN users u ON u.id = other.user_id
-          WHERE other.reference = d.reference AND other.user_id <> d.user_id AND other.status <> 'REFUSED') AS same_as
-       FROM deposits d JOIN users ON users.id = d.user_id
-       WHERE (?1 IS NULL OR (status = 'PENDING') = ?1) AND (?2 IS NULL OR user_id = ?2)
-       ORDER BY d.id ${waiting ? 'ASC' : 'DESC'} LIMIT ?3 OFFSET ?4`,
-    )
-    .all(waiting === null ? null : Number(waiting), userId, limit, offset)
-    .map((row) => ({
-      id: Number(row.id),
-      userId: Number(row.user_id),
-      player: String(row.name),
-      method: row.method as Method,
-      amount: Number(row.amount),
-      credited: Number(row.credited),
-      reference: row.reference === null ? null : String(row.reference),
-      screenshot: row.pictured === 1,
-      status: row.status as Deposit['status'],
-      note: String(row.note),
-      sentAt: Number(row.sent_at),
-      sameAs: row.same_as === null ? null : String(row.same_as),
-    }));
+  const rows = await db.all(
+    `SELECT d.id, user_id, name, method, amount, credited, reference, screenshot IS NOT NULL AS pictured, status, note, sent_at,
+       (SELECT string_agg(DISTINCT u.name, ', ') FROM deposits other JOIN users u ON u.id = other.user_id
+        WHERE other.reference = d.reference AND other.user_id <> d.user_id AND other.status <> 'REFUSED') AS same_as
+     FROM deposits d JOIN users ON users.id = d.user_id
+     WHERE ($1::boolean IS NULL OR (status = 'PENDING') = $1) AND ($2::bigint IS NULL OR user_id = $2)
+     ORDER BY d.id ${waiting ? 'ASC' : 'DESC'} LIMIT $3 OFFSET $4`,
+    waiting, userId, limit, offset,
+  );
+  return rows.map((row) => ({
+    id: Number(row.id),
+    userId: Number(row.user_id),
+    player: String(row.name),
+    method: row.method as Method,
+    amount: Number(row.amount),
+    credited: Number(row.credited),
+    reference: row.reference === null ? null : String(row.reference),
+    screenshot: Boolean(row.pictured),
+    status: row.status as Deposit['status'],
+    note: String(row.note),
+    sentAt: Number(row.sent_at),
+    sameAs: row.same_as === null ? null : String(row.same_as),
+  }));
 }
 
-export const countWaiting = (db: DatabaseSync) =>
-  Number(db.prepare("SELECT count(*) AS n FROM deposits WHERE status = 'PENDING'").get()!.n);
+export const countWaiting = async (db: Queries) =>
+  Number((await db.get("SELECT count(*) AS n FROM deposits WHERE status = 'PENDING'"))!.n);
 
 /** Only the player who sent it and admins can see a screenshot. */
-export function readScreenshot(db: DatabaseSync, id: number, viewer: { id: number; role: string }) {
-  const row = db.prepare('SELECT user_id, screenshot FROM deposits WHERE id = ?').get(id);
+export async function readScreenshot(db: Queries, id: number, viewer: { id: number; role: string }) {
+  const row = await db.get('SELECT user_id, screenshot FROM deposits WHERE id = $1', id);
   if (!row?.screenshot || (viewer.role !== 'admin' && row.user_id !== viewer.id)) return null;
   return row.screenshot as Uint8Array<ArrayBuffer>;
 }

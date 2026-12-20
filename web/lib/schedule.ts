@@ -3,27 +3,25 @@
 // Each row of `programmes` holds the rules from one race onwards. Changing the rules adds a row that takes
 // over after the race now running, so a race never changes once players have seen it, and old races can
 // always be worked out again.
-import type { DatabaseSync } from 'node:sqlite';
+import type { Queries } from './db.ts';
 import { DEFAULT_RULES, raceLength, scheduleFrom, type Rules, type Schedule } from './racing.ts';
 
 type Programme = { firstId: number; startsAt: number; betting: number; results: number; paused: boolean; card: string };
 
-const read = (row: Record<string, unknown>): Programme => ({
-  firstId: Number(row.first_id),
-  startsAt: Number(row.starts_at),
-  betting: Number(row.betting),
-  results: Number(row.results),
-  paused: row.paused === 1,
-  card: String(row.card),
-});
-
-const programmeOf = (db: DatabaseSync, raceId: number) =>
-  read(db.prepare('SELECT * FROM programmes WHERE first_id <= ? ORDER BY first_id DESC LIMIT 1').get(raceId)!);
-const programmeAt = (db: DatabaseSync, now: number) =>
-  read(db.prepare('SELECT * FROM programmes WHERE starts_at <= ? ORDER BY first_id DESC LIMIT 1').get(now)!);
-/** The newest rules. They may not have taken over yet. */
-const latest = (db: DatabaseSync) =>
-  read(db.prepare('SELECT * FROM programmes ORDER BY first_id DESC LIMIT 1').get()!);
+/** All of them, newest first. There is one for each time the rules were changed. */
+async function programmes(db: Queries): Promise<Programme[]> {
+  const rows = await db.all('SELECT * FROM programmes ORDER BY first_id DESC');
+  return rows.map((row) => ({
+    firstId: Number(row.first_id),
+    startsAt: Number(row.starts_at),
+    betting: Number(row.betting),
+    results: Number(row.results),
+    paused: Boolean(row.paused),
+    card: String(row.card),
+  }));
+}
+const programmeOf = (all: Programme[], raceId: number) => all.find((p) => p.firstId <= raceId)!;
+const programmeAt = (all: Programme[], now: number) => all.find((p) => p.startsAt <= now)!;
 
 const raceIn = (p: Programme, now: number) => p.firstId + Math.floor((now - p.startsAt) / raceLength(p));
 function rulesIn({ betting, results, card }: Programme): Rules {
@@ -31,38 +29,51 @@ function rulesIn({ betting, results, card }: Programme): Rules {
   // Rules saved before a kind of bet existed have no margin for it.
   return { betting, results, dogs, margins: { ...DEFAULT_RULES.margins, ...margins } };
 }
-
-/** The race on now, or null while racing is paused. */
-export function raceIdAt(db: DatabaseSync, now: number) {
-  const programme = programmeAt(db, now);
-  return programme.paused ? null : raceIn(programme, now);
-}
-
-/** A race that comes after a pause has no times yet: they are all Infinity. */
-export function scheduleOf(db: DatabaseSync, raceId: number): Schedule {
-  const programme = programmeOf(db, raceId);
+function scheduleIn(all: Programme[], raceId: number): Schedule {
+  const programme = programmeOf(all, raceId);
   const opensAt = programme.paused ? Infinity : programme.startsAt + (raceId - programme.firstId) * raceLength(programme);
   return scheduleFrom(opensAt, programme);
 }
+function raceAt(all: Programme[], now: number) {
+  const programme = programmeAt(all, now);
+  return programme.paused ? null : raceIn(programme, now);
+}
 
-export const rulesOf = (db: DatabaseSync, raceId: number) => rulesIn(programmeOf(db, raceId));
+/** The race on now, or null while racing is paused. */
+export const raceIdAt = async (db: Queries, now: number) => raceAt(await programmes(db), now);
+
+/** When a race happens. A race that comes after a pause has no times yet: they are all Infinity. */
+export const scheduleOf = async (db: Queries, raceId: number) => scheduleIn(await programmes(db), raceId);
+
+/** The same for many races at once. */
+export async function schedulesOf(db: Queries) {
+  const all = await programmes(db);
+  return (raceId: number) => scheduleIn(all, raceId);
+}
+
+/** The rules of any race. */
+export async function rulesOf(db: Queries) {
+  const all = await programmes(db);
+  return (raceId: number) => rulesIn(programmeOf(all, raceId));
+}
 
 /** The latest race whose bets can be paid. */
-export function lastFinished(db: DatabaseSync, now: number) {
-  const current = raceIdAt(db, now);
-  if (current === null) return programmeAt(db, now).firstId - 1;
-  return now >= scheduleOf(db, current).settlesAt ? current : current - 1;
+export async function lastFinished(db: Queries, now: number) {
+  const all = await programmes(db);
+  const current = raceAt(all, now);
+  if (current === null) return programmeAt(all, now).firstId - 1;
+  return now >= scheduleIn(all, current).settlesAt ? current : current - 1;
 }
 
 /** The rules for the next race, and whether there is to be one. */
-export function nextRules(db: DatabaseSync) {
-  const programme = latest(db);
-  return { rules: rulesIn(programme), paused: programme.paused };
+export async function nextRules(db: Queries) {
+  const [newest] = await programmes(db); // it may not have taken over yet
+  return { rules: rulesIn(newest), paused: newest.paused };
 }
 
 /** Changes the rules from the next race on. Call inside a transaction. */
-export function changeRules(db: DatabaseSync, now: number, change: Partial<Rules> & { paused?: boolean }) {
-  const last = latest(db);
+export async function changeRules(db: Queries, now: number, change: Partial<Rules> & { paused?: boolean }) {
+  const [last] = await programmes(db);
   const { paused = last.paused, ...rules } = change;
   const { betting, results, ...card } = { ...rulesIn(last), ...rules };
   let { firstId, startsAt } = last;
@@ -73,7 +84,10 @@ export function changeRules(db: DatabaseSync, now: number, change: Partial<Rules
   } else if (last.paused && !paused) {
     startsAt = Math.max(startsAt, now);
   }
-  db.prepare('INSERT OR REPLACE INTO programmes VALUES (?, ?, ?, ?, ?, ?)').run(
-    firstId, startsAt, betting, results, paused ? 1 : 0, JSON.stringify(card),
+  await db.run(
+    `INSERT INTO programmes VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (first_id) DO UPDATE SET
+       starts_at = excluded.starts_at, betting = excluded.betting, results = excluded.results,
+       paused = excluded.paused, card = excluded.card`,
+    firstId, startsAt, betting, results, paused, JSON.stringify(card),
   );
 }

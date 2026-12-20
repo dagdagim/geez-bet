@@ -21,16 +21,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ResultPage({ params }: Props) {
   const { id } = await params;
   // Races that have not finished are treated as missing, so results can't be read early.
-  const db = getDb();
-  if (!isRaceId(id) || scheduleOf(db, Number(id)).settlesAt > Date.now()) notFound();
-  const race = getRace(db, Number(id));
+  const db = await getDb();
+  if (!isRaceId(id)) notFound();
+  const { startsAt, settlesAt } = await scheduleOf(db, Number(id));
+  if (settlesAt > Date.now()) notFound();
+  const race = await getRace(db, Number(id));
+  const cancelled = await isVoid(db, race.id);
 
   return (
     <div className="page">
       <p><Link href="/results">All results</Link></p>
       <h1>Race {raceNumber(race.id)}</h1>
-      <p className="muted">{raceTime(scheduleOf(db, race.id).startsAt)}. Track: {CONDITION[race.condition]}</p>
-      {isVoid(db, race.id) && <p className="notice bad">This race was made void and all stakes were returned.</p>}
+      <p className="muted">{raceTime(startsAt)}. Track: {CONDITION[race.condition]}</p>
+      {cancelled && <p className="notice bad">This race was made void and all stakes were returned.</p>}
       <Replay
         raceId={race.id} seconds={RACE_SECONDS} result={race.result}
         runners={race.runners.map(({ trap, name }) => ({ trap, name }))}

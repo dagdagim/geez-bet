@@ -8,7 +8,7 @@ import { requireAdmin } from '@/lib/session';
 
 export default async function AdminPage() {
   await requireAdmin();
-  const { today, all, open, users, newToday, held, days } = overview(getDb(), Date.now());
+  const { today, all, open, users, newToday, held, days } = await overview(await getDb(), Date.now());
   const tiles = [
     ['Profit today', signed(today.staked - today.paid), `${credits(today.staked)} staked, ${credits(today.paid)} paid`],
     ['Profit in total', signed(all.staked - all.paid), `${credits(all.staked)} staked, ${credits(all.paid)} paid`],

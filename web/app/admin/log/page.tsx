@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: 'Log' };
 export default async function LogPage({ searchParams }: { searchParams: Search }) {
   await requireAdmin();
   const { page } = await readSearch(searchParams);
-  const entries = readLog(getDb(), page);
+  const entries = await readLog(await getDb(), page);
   return (
     <>
       <h1>Log</h1>

@@ -1,21 +1,39 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { openDatabase } from '../lib/db.ts';
+import { PGlite } from '@electric-sql/pglite';
+import { openDatabase, type Connection, type Db } from '../lib/db.ts';
 import { saveHouse } from '../lib/house.ts';
 import type { Selection } from '../lib/racing.ts';
 import { sellTicket } from '../lib/tickets.ts';
 
 export const START_BALANCE = 100_000;
 
-/** An empty database where new accounts get credits to play with. */
-export function testDatabase() {
-  const db = openDatabase(':memory:');
-  saveHouse(db, { startBalance: START_BALANCE });
+/** An empty PostgreSQL inside this process. It has one connection, so transactions wait for each other. */
+export async function emptyDatabase() {
+  const lite = await PGlite.create({ parsers: { 20: Number, 1700: Number } });
+  const asks: Connection = {
+    async query(sql, values) {
+      const result = values?.length ? await lite.query(sql, values) : (await lite.exec(sql)).at(-1)!;
+      return { rows: result.rows as Record<string, unknown>[], count: result.affectedRows ?? 0 };
+    },
+  };
+  let queue: Promise<unknown> = Promise.resolve();
+  return openDatabase({
+    ...asks,
+    use(work) {
+      const done = queue.then(() => work(asks));
+      queue = done.catch(() => {});
+      return done;
+    },
+    close: () => lite.close(),
+  });
+}
+
+/** One where new accounts get credits to play with. */
+export async function testDatabase() {
+  const db = await emptyDatabase();
+  await saveHouse(db, { startBalance: START_BALANCE });
   return db;
 }
 
 /** Sells a ticket with one bet on it. */
-export function placeBet(
-  db: DatabaseSync, userId: number, raceId: number, selection: Selection, stake: number, now: number,
-) {
-  return sellTicket(db, userId, raceId, [{ ...selection, stake }], now);
-}
+export const placeBet = (db: Db, userId: number, raceId: number, selection: Selection, stake: number, now: number) =>
+  sellTicket(db, userId, raceId, [{ ...selection, stake }], now);

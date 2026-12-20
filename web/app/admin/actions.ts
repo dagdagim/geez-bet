@@ -1,6 +1,5 @@
 'use server';
 
-import type { DatabaseSync } from 'node:sqlite';
 import { refresh } from 'next/cache';
 import type { FormState } from '@/app/actions';
 import type { Role } from '@/lib/accounts';
@@ -8,17 +7,17 @@ import {
   acceptDeposit, addAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveDog, setBlocked, setHouse, setPaused, setRole, setRules,
   voidBet, voidRace,
 } from '@/lib/admin';
-import { getDb } from '@/lib/db';
+import { getDb, type Db } from '@/lib/db';
 import { parseStake } from '@/lib/format';
 import { requireAdmin } from '@/lib/session';
 
 type Admin = { id: number; name: string };
 
 /** Every action goes through here: checks who is asking, then says what was done or why it was not. */
-async function run(work: (db: DatabaseSync, admin: Admin, now: number) => string | Promise<string>): Promise<FormState> {
+async function run(work: (db: Db, admin: Admin, now: number) => string | Promise<string>): Promise<FormState> {
   const admin = await requireAdmin();
   try {
-    const message = await work(getDb(), admin, Date.now());
+    const message = await work(await getDb(), admin, Date.now());
     refresh();
     return { message, at: Date.now() };
   } catch (error) {
@@ -31,7 +30,8 @@ const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim()
 /** An empty box is not a zero. */
 const number = (form: FormData, key: string) => (text(form, key) === '' ? NaN : Number(text(form, key)));
 const money = (form: FormData, key: string) => parseStake(text(form, key)) ?? NaN;
-const id = (form: FormData) => number(form, 'id');
+/** 0 is nobody's. */
+const id = (form: FormData) => (Number.isSafeInteger(number(form, 'id')) ? number(form, 'id') : 0);
 
 function roleOf(form: FormData): Role {
   const role = text(form, 'role');

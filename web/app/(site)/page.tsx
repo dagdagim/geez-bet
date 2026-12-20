@@ -10,13 +10,12 @@ import { listTickets, tillOf } from '@/lib/tickets';
 export default async function RacePage() {
   const user = await currentUser();
   const player = user?.role === 'player' ? user : null;
-  const db = getDb();
+  const db = await getDb();
   const now = Date.now();
-  const room = buildRoom(db, player, now);
+  const room = await buildRoom(db, player, now);
   if (player) {
-    return (
-      <Desk room={room} now={now} recent={listTickets(db, now, player.id, 20)} till={tillOf(db, player.id, startOfDay(now))} />
-    );
+    const recent = await listTickets(db, now, player.id, 20);
+    return <Desk room={room} now={now} recent={recent} till={await tillOf(db, player.id, startOfDay(now))} />;
   }
   if (room) return <RaceRoom room={room} signedIn={user !== null} />;
   return (

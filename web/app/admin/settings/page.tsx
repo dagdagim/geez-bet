@@ -17,7 +17,7 @@ const ACCOUNTS = [['telebirr', 'Telebirr number'], ['cbe', 'CBE account number']
 
 export default async function SettingsPage() {
   await requireAdmin();
-  const house = getHouse(getDb());
+  const house = await getHouse(await getDb());
   return (
     <>
       <h1>Settings</h1>

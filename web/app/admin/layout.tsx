@@ -24,7 +24,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       </header>
       <div className="wrap admin">
-        <AdminNav payments={countWaiting(getDb())} />
+        <AdminNav payments={await countWaiting(await getDb())} />
         <main className="page">{children}</main>
       </div>
     </>

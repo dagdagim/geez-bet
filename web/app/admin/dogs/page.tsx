@@ -42,7 +42,7 @@ function DogForm({ dog }: { dog: Dog }) {
 
 export default async function DogsPage() {
   await requireAdmin();
-  const { dogs } = nextRules(getDb()).rules;
+  const { dogs } = (await nextRules(await getDb())).rules;
   return (
     <>
       <h1>Dogs</h1>

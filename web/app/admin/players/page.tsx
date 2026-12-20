@@ -14,7 +14,7 @@ export default async function PlayersPage({ searchParams }: { searchParams: Sear
   await requireAdmin();
   const { one, page } = await readSearch(searchParams);
   const search = one('q').trim().slice(0, 20);
-  const players = listPlayers(getDb(), Date.now(), search, page);
+  const players = await listPlayers(await getDb(), Date.now(), search, page);
   return (
     <>
       <h1>Accounts</h1>

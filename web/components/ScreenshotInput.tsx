@@ -7,7 +7,7 @@ export function ScreenshotInput({ limit }: { limit: number }) {
       id="screenshot" name="screenshot" type="file" accept="image/png,image/jpeg,image/webp"
       onChange={({ currentTarget: input }) => {
         const size = input.files?.[0]?.size ?? 0;
-        input.setCustomValidity(size > limit ? 'That picture is too big. The limit is 5 MB.' : '');
+        input.setCustomValidity(size > limit ? 'That picture is too big. The limit is 4 MB.' : '');
         input.reportValidity();
       }}
     />

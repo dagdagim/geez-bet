@@ -7,11 +7,11 @@ import { ActionForm } from './ActionForm';
 import { Trap } from './Trap';
 
 /** The race on now, what is riding on each dog, and the two big switches. */
-export function RaceControl() {
-  const db = getDb();
+export async function RaceControl() {
+  const db = await getDb();
   const now = Date.now();
-  const book = raceBook(db, now);
-  const { paused } = nextRules(db);
+  const book = await raceBook(db, now);
+  const { paused } = await nextRules(db);
   const phase = () => {
     if (!book) return 'Racing is paused';
     if (book.void) return 'Void';

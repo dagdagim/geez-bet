@@ -15,10 +15,10 @@ export const metadata: Metadata = { title: 'Add money' };
 
 export default async function AddMoneyPage() {
   const user = await requirePlayer();
-  const db = getDb();
-  const house = getHouse(db);
+  const db = await getDb();
+  const house = await getHouse(db);
   const ways = (Object.keys(METHOD) as Method[]).filter((method) => house[method]);
-  const payments = listDeposits(db, { userId: user.id }, 50);
+  const payments = await listDeposits(db, { userId: user.id }, 50);
   return (
     <Waiting>
       <div className="add-money">

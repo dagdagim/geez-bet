@@ -1,6 +1,6 @@
 // What the race page is allowed to show at a given moment.
-import type { DatabaseSync } from 'node:sqlite';
-import { getRace, isVoid, listBets, type Bet } from './betting.ts';
+import { getRaces, listBets, voidRaces, type Bet } from './betting.ts';
+import type { Queries } from './db.ts';
 import { getHouse } from './house.ts';
 import {
   RACE_SECONDS, raceNumber, type Condition, type PairPrice, type RaceResult, type Runner, type Schedule,
@@ -33,17 +33,19 @@ export type Room = Schedule & {
 };
 
 /** Null while racing is paused. */
-export function buildRoom(
-  db: DatabaseSync, user: { id: number; balance: number } | null, now: number,
-): Room | null {
-  const id = raceIdAt(db, now);
+export async function buildRoom(
+  db: Queries, user: { id: number; balance: number } | null, now: number,
+): Promise<Room | null> {
+  const id = await raceIdAt(db, now);
   if (id === null) return null;
-  const house = getHouse(db);
-  const cancelled = isVoid(db, id);
-  const race = getRace(db, id);
-  const before = getRace(db, id - 1);
+  const house = await getHouse(db);
+  const races = await getRaces(db, [id, id - 1]);
+  const voids = await voidRaces(db, [id, id - 1]);
+  const race = races.get(id)!;
+  const before = races.get(id - 1)!;
+  const cancelled = voids.has(id);
   const winner = before.runners[before.result.order[0] - 1];
-  const schedule = scheduleOf(db, id);
+  const schedule = await scheduleOf(db, id);
   return {
     ...schedule,
     now,
@@ -63,11 +65,11 @@ export function buildRoom(
     last: {
       id: before.id,
       number: raceNumber(before.id),
-      void: isVoid(db, before.id),
+      void: voids.has(before.id),
       winner: { trap: winner.trap, name: winner.name },
-      bets: user ? listBets(db, user.id, before.id) : [],
+      bets: user ? await listBets(db, user.id, before.id) : [],
     },
     user: user && { balance: user.balance },
-    bets: user ? listBets(db, user.id, id) : [],
+    bets: user ? await listBets(db, user.id, id) : [],
   };
 }

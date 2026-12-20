@@ -2,19 +2,22 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { Trap, TrapList } from '@/components/Trap';
-import { getRace, isVoid } from '@/lib/betting';
+import { getRaces, voidRaces } from '@/lib/betting';
 import { getDb } from '@/lib/db';
 import { decimal, raceTime } from '@/lib/format';
 import { oddsFor, raceNumber } from '@/lib/racing';
-import { lastFinished, scheduleOf } from '@/lib/schedule';
+import { lastFinished, schedulesOf } from '@/lib/schedule';
 
 export const metadata: Metadata = { title: 'Results' };
 
 export default async function ResultsPage() {
   await connection();
-  const db = getDb();
-  const latest = lastFinished(db, Date.now());
-  const races = Array.from({ length: 20 }, (_, i) => getRace(db, latest - i));
+  const db = await getDb();
+  const latest = await lastFinished(db, Date.now());
+  const ids = Array.from({ length: 20 }, (_, i) => latest - i);
+  const races = await getRaces(db, ids);
+  const voids = await voidRaces(db, ids);
+  const schedule = await schedulesOf(db);
 
   return (
     <section className="panel page">
@@ -28,14 +31,14 @@ export default async function ResultsPage() {
             </tr>
           </thead>
           <tbody>
-            {races.map((race) => {
+            {[...races.values()].map((race) => {
               const [first, second] = race.result.order;
               const winner = race.runners[first - 1];
               return (
                 <tr key={race.id}>
                   <td>
                     <Link href={`/results/${race.id}`}>Race {raceNumber(race.id)}</Link>
-                    <span className="sub">{raceTime(scheduleOf(db, race.id).startsAt)}{isVoid(db, race.id) && ' (void)'}</span>
+                    <span className="sub">{raceTime(schedule(race.id).startsAt)}{voids.has(race.id) && ' (void)'}</span>
                   </td>
                   <td><span className="winner"><Trap n={first} small /> {winner.name}</span></td>
                   <td className="num">{decimal(winner.win)}</td>

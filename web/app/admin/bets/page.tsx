@@ -13,7 +13,7 @@ export default async function BetsPage({ searchParams }: { searchParams: Search 
   await requireAdmin();
   const { one, page } = await readSearch(searchParams);
   const status = STATUSES.find((s) => s === one('status'));
-  const bets = listAllBets(getDb(), Date.now(), { status }, page);
+  const bets = await listAllBets(await getDb(), Date.now(), { status }, page);
   return (
     <>
       <h1>Bets</h1>

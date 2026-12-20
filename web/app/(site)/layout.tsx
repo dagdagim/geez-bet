@@ -8,7 +8,7 @@ import { currentUser } from '@/lib/session';
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
-  const { announcement, registration } = getHouse(getDb());
+  const { announcement, registration } = await getHouse(await getDb());
   return (
     <>
       <header className="site-header">

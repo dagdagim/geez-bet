@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: 'Races' };
 
 export default async function RacesPage() {
   await requireAdmin();
-  const { rules } = nextRules(getDb());
+  const { rules } = await nextRules(await getDb());
   const fields = [
     ['betting', 'Betting open (seconds)', rules.betting / 1000, 15, 3600],
     ['results', 'Result on screen (seconds)', rules.results / 1000, 8.5, 300],

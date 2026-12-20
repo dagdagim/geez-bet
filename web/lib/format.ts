@@ -22,8 +22,22 @@ export function raceTime(ms: number) {
   return `${day}, ${new Date(ms).toISOString().slice(11, 16)} UTC`;
 }
 
-/** In the server's own time zone, for tickets and the admin pages. Only use it on the server. */
+// For tickets and the admin pages, so only for use on the server. The server's own zone unless TIME_ZONE is set.
+const zone = () => process.env.TIME_ZONE || undefined;
+
 export function localTime(ms: number) {
-  return new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return new Date(ms).toLocaleString('en-GB', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: zone(),
+  });
 }
-export const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+
+/** How far local time is ahead of UTC at a moment, in ms. */
+export function zoneOffset(ms: number) {
+  const second = Math.floor(ms / 1000) * 1000;
+  return Date.parse(`${new Date(second).toLocaleString('sv-SE', { timeZone: zone() }).replace(' ', 'T')}Z`) - second;
+}
+
+export function startOfDay(ms: number) {
+  const day = Math.floor((ms + zoneOffset(ms)) / 86_400_000) * 86_400_000;
+  return day - zoneOffset(day - zoneOffset(ms)); // the offset at midnight, as clocks may have changed since
+}

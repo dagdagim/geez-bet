@@ -17,7 +17,7 @@ const text = (form: FormData, key: string) => {
 export async function register(_: FormState, form: FormData): Promise<FormState> {
   const name = text(form, 'name').trim();
   const password = text(form, 'password');
-  if (!getHouse(getDb()).registration) return { name, error: 'New accounts are closed at the moment.' };
+  if (!(await getHouse(await getDb())).registration) return { name, error: 'New accounts are closed at the moment.' };
   if (!isUsername(name)) {
     return { name, error: 'Use 3 to 20 letters, numbers or underscores for your username.' };
   }
@@ -26,17 +26,17 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   }
   if (form.get('adult') !== 'on') return { name, error: 'You must be 18 or over to play.' };
 
-  const db = getDb();
+  const db = await getDb();
   const id = await createUser(db, name, password, Date.now());
   if (id === null) return { name, error: 'That username is taken. Try another.' };
-  await setSessionCookie(createSession(db, id, Date.now()));
+  await setSessionCookie(await createSession(db, id, Date.now()));
   redirect('/');
 }
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {
   const name = text(form, 'name').trim().slice(0, 20);
   const password = text(form, 'password').slice(0, 200);
-  const db = getDb();
+  const db = await getDb();
   const result = await verifyUser(db, name, password, Date.now());
   if (result.error) {
     return {
@@ -48,14 +48,14 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
       }[result.error],
     };
   }
-  await setSessionCookie(createSession(db, result.id, Date.now()));
-  redirect(getUser(db, result.id)!.role === 'admin' ? '/admin' : '/');
+  await setSessionCookie(await createSession(db, result.id, Date.now()));
+  redirect((await getUser(db, result.id))!.role === 'admin' ? '/admin' : '/');
 }
 
 export async function logout() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) deleteSession(getDb(), token);
+  if (token) await deleteSession(await getDb(), token);
   jar.delete(SESSION_COOKIE);
   redirect('/');
 }

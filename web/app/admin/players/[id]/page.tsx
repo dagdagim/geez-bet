@@ -18,10 +18,10 @@ export default async function PlayerPage({ params, searchParams }: Props) {
   const admin = await requireAdmin();
   const id = Number((await params).id);
   const now = Date.now();
-  const player = Number.isSafeInteger(id) ? getPlayer(getDb(), now, id) : null;
+  const player = Number.isSafeInteger(id) ? await getPlayer(await getDb(), now, id) : null;
   if (!player) notFound();
   const { page } = await readSearch(searchParams);
-  const bets = listAllBets(getDb(), now, { userId: id }, page);
+  const bets = await listAllBets(await getDb(), now, { userId: id }, page);
   const who = <input type="hidden" name="id" value={id} />;
   const { staked, paid } = player.money;
   return (

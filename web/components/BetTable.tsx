@@ -9,7 +9,7 @@ import { groupCode } from './TicketPaper';
 import { Trap } from './Trap';
 
 /** Bets for admins, with a refund button on the open ones. */
-export function BetTable({ bets, player = true }: { bets: ReturnType<typeof listAllBets>; player?: boolean }) {
+export function BetTable({ bets, player = true }: { bets: Awaited<ReturnType<typeof listAllBets>>; player?: boolean }) {
   if (bets.length === 0) return <p className="muted">No bets here.</p>;
   return (
     <div className="scroll">

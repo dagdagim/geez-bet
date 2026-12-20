@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: 'Create an account' };
 
 export default async function RegisterPage() {
   if (await currentUser()) redirect('/');
-  const { registration, startBalance } = getHouse(getDb());
+  const { registration, startBalance } = await getHouse(await getDb());
   if (!registration) {
     return (
       <section className="panel auth">

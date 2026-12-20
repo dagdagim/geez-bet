@@ -16,8 +16,8 @@ export const metadata: Metadata = { title: 'Payments' };
 export default async function PaymentsPage({ searchParams }: { searchParams: Search }) {
   await requireAdmin();
   const { page } = await readSearch(searchParams);
-  const waiting = listDeposits(getDb(), { waiting: true }, PAGE);
-  const done = listDeposits(getDb(), { waiting: false }, PAGE, (page - 1) * PAGE);
+  const waiting = await listDeposits(await getDb(), { waiting: true }, PAGE);
+  const done = await listDeposits(await getDb(), { waiting: false }, PAGE, (page - 1) * PAGE);
   return (
     <Waiting>
       <h1>Payments</h1>

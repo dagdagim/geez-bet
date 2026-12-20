@@ -21,11 +21,11 @@ export async function setSessionCookie(token: string) {
 export const currentUser = cache(async () => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const db = getDb();
+  const db = await getDb();
   const now = Date.now();
-  const id = sessionUserId(db, token, now);
+  const id = await sessionUserId(db, token, now);
   if (id === null) return null;
-  settleBets(db, now, id);
+  await settleBets(db, now, id);
   return getUser(db, id);
 });
 

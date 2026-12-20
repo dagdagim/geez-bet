@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { raceSecret, transaction } from './db.ts';
+import { raceSecret, type Db, type Queries } from './db.ts';
 import { credits } from './format.ts';
 import { getHouse } from './house.ts';
 import { isWinner, payout } from './payout.ts';
@@ -20,104 +19,129 @@ export type Bet = Selection & {
 
 export class BetError extends Error {}
 
-export function getRace(db: DatabaseSync, raceId: number): Race {
-  const row = db.prepare('SELECT data FROM races WHERE id = ?').get(raceId);
-  if (!row) return createRace(raceId, raceSecret(db), rulesOf(db, raceId));
-  const race: Race = JSON.parse(String(row.data));
-  // Races kept before there were quinellas.
-  race.quinella ??= quinellaPrices(race.runners.map((r) => r.chance), rulesOf(db, raceId).margins.quinella);
-  return race;
+/** Races by their ids, as they were offered. */
+export async function getRaces(db: Queries, ids: number[]): Promise<Map<number, Race>> {
+  const kept = new Map(
+    (await db.all('SELECT id, data FROM races WHERE id = ANY($1)', ids)).map((row) => [Number(row.id), String(row.data)]),
+  );
+  const rules = await rulesOf(db);
+  const secret = await raceSecret(db);
+  return new Map(ids.map((id) => {
+    const data = kept.get(id);
+    if (!data) return [id, createRace(id, secret, rules(id))];
+    const race: Race = JSON.parse(data);
+    // Races kept before there were quinellas.
+    race.quinella ??= quinellaPrices(race.runners.map((r) => r.chance), rules(id).margins.quinella);
+    return [id, race];
+  }));
 }
 
-/** Cancelled by an admin, with every stake returned. */
-export function isVoid(db: DatabaseSync, raceId: number) {
-  return db.prepare('SELECT 1 FROM races WHERE id = ? AND void = 1').get(raceId) !== undefined;
+export const getRace = async (db: Queries, raceId: number) => (await getRaces(db, [raceId])).get(raceId)!;
+
+/** Which of these races an admin cancelled, with every stake returned. */
+export async function voidRaces(db: Queries, ids: number[]) {
+  return new Set((await db.all('SELECT id FROM races WHERE id = ANY($1) AND void', ids)).map((row) => Number(row.id)));
 }
+export const isVoid = async (db: Queries, raceId: number) => (await voidRaces(db, [raceId])).has(raceId);
 
 /** Saves the race as it was offered, the first time that matters. */
-export function keepRace(db: DatabaseSync, race: Race) {
-  db.prepare('INSERT OR IGNORE INTO races (id, data) VALUES (?, ?)').run(race.id, JSON.stringify(race));
+export async function keepRace(db: Queries, race: Race) {
+  await db.run('INSERT INTO races (id, data) VALUES ($1, $2) ON CONFLICT DO NOTHING', race.id, JSON.stringify(race));
 }
 
-/** The race and the odds for a bet, or a BetError if it can't be taken. */
-export function checkBet(db: DatabaseSync, raceId: number, selection: Selection, stake: number, now: number) {
-  const house = getHouse(db);
-  if (raceId !== raceIdAt(db, now) || now >= scheduleOf(db, raceId).closesAt) {
+/** The race and the bets with their odds, or a BetError if any of them can't be taken. */
+export async function checkBets(
+  db: Queries, raceId: number, bets: (Selection & { stake: number })[], now: number,
+) {
+  const house = await getHouse(db);
+  if (raceId !== (await raceIdAt(db, now)) || now >= (await scheduleOf(db, raceId)).closesAt) {
     throw new BetError('Betting has closed for this race.');
   }
   if (!house.betting) throw new BetError('Betting is switched off at the moment.');
-  if (isVoid(db, raceId)) throw new BetError('This race is void.');
-  const race = getRace(db, raceId);
-  const odds = oddsFor(race, selection);
-  if (odds === null) throw new BetError('Pick a dog first.');
-  if (!Number.isSafeInteger(stake) || stake < house.minStake || stake > house.maxStake) {
-    throw new BetError(`Stake must be between ${credits(house.minStake)} and ${credits(house.maxStake)}.`);
-  }
-  return { race, odds };
+  if (await isVoid(db, raceId)) throw new BetError('This race is void.');
+  const race = await getRace(db, raceId);
+  return {
+    race,
+    bets: bets.map((bet) => {
+      const odds = oddsFor(race, bet);
+      if (odds === null) throw new BetError('Pick a dog first.');
+      if (!Number.isSafeInteger(bet.stake) || bet.stake < house.minStake || bet.stake > house.maxStake) {
+        throw new BetError(`Stake must be between ${credits(house.minStake)} and ${credits(house.maxStake)}.`);
+      }
+      return { ...bet, odds };
+    }),
+  };
 }
 
-/** Writes one bet down. Call inside a transaction that has taken the stake. */
-export function recordBet(
-  db: DatabaseSync, userId: number, raceId: number, selection: Selection, stake: number, now: number, ticketId: number,
+/** Writes down bets that checkBets has allowed. Call inside a transaction that has taken the stakes. */
+export async function recordBets(
+  db: Queries, userId: number, raceId: number, ticketId: number, now: number, bets: (Selection & { stake: number; odds: number })[],
 ) {
-  const { odds } = checkBet(db, raceId, selection, stake, now);
-  db.prepare(
-    'INSERT INTO bets (user_id, race_id, type, first, second, stake, odds, placed_at, ticket_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(userId, raceId, selection.type, selection.first, selection.second, stake, odds, now, ticketId);
+  for (const { type, first, second, stake, odds } of bets) {
+    await db.run(
+      `INSERT INTO bets (user_id, race_id, type, first, second, stake, odds, placed_at, ticket_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      userId, raceId, type, first, second, stake, odds, now, ticketId,
+    );
+  }
 }
 
 /** Pays open bets on finished races into their accounts, for one player or for everyone. Safe to repeat. */
-export function settleBets(db: DatabaseSync, now: number, userId: number | null = null) {
-  const find = db.prepare("SELECT * FROM bets WHERE status = 'OPEN' AND race_id <= ? AND (? IS NULL OR user_id = ?)");
-  const finished = lastFinished(db, now);
-  const due = () => find.all(finished, userId, userId);
-  if (due().length === 0) return;
-  transaction(db, () => {
+export async function settleBets(db: Db, now: number, userId: number | null = null) {
+  const finished = await lastFinished(db, now);
+  const due = (db: Queries) => db.all(
+    "SELECT * FROM bets WHERE status = 'OPEN' AND race_id <= $1 AND ($2::bigint IS NULL OR user_id = $2) ORDER BY id",
+    finished, userId,
+  );
+  if ((await due(db)).length === 0) return;
+  await db.transaction(async (db) => {
     // Read again inside the transaction, in case another request has just paid them.
-    for (const bet of due()) {
+    const bets = await due(db);
+    const races = await getRaces(db, [...new Set(bets.map((bet) => Number(bet.race_id)))]);
+    for (const bet of bets) {
       const selection = {
         type: bet.type as BetType,
         first: Number(bet.first),
         second: bet.second === null ? null : Number(bet.second),
       };
-      const won = isWinner(selection, getRace(db, Number(bet.race_id)).result.order);
+      const won = isWinner(selection, races.get(Number(bet.race_id))!.result.order);
       const paid = won ? payout(Number(bet.stake), Number(bet.odds)) : 0;
-      db.prepare('UPDATE bets SET status = ?, paid = ? WHERE id = ?').run(won ? 'WON' : 'LOST', paid, bet.id);
-      if (paid > 0) db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(paid, bet.user_id);
+      await db.run('UPDATE bets SET status = $1, paid = $2 WHERE id = $3', won ? 'WON' : 'LOST', paid, bet.id);
+      if (paid > 0) await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2', paid, bet.user_id);
     }
   });
 }
 
 export type OpenBet = { id: number; user_id: number; stake: number };
 
-export const openBets = (db: DatabaseSync, where: 'id' | 'race_id' | 'ticket_id', value: number) =>
-  db.prepare(`SELECT id, user_id, stake FROM bets WHERE status = 'OPEN' AND ${where} = ?`).all(value) as OpenBet[];
+export const openBets = async (db: Queries, where: 'id' | 'race_id' | 'ticket_id', value: number) =>
+  await db.all(`SELECT id, user_id, stake FROM bets WHERE status = 'OPEN' AND ${where} = $1`, value) as OpenBet[];
 
 /** Cancels open bets and gives the stakes back. Call inside a transaction. Returns what was refunded. */
-export function refund(db: DatabaseSync, bets: OpenBet[]) {
+export async function refund(db: Queries, bets: OpenBet[]) {
   for (const bet of bets) {
-    db.prepare("UPDATE bets SET status = 'VOID', paid = stake WHERE id = ? AND status = 'OPEN'").run(bet.id);
-    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(bet.stake, bet.user_id);
+    await db.run("UPDATE bets SET status = 'VOID', paid = stake WHERE id = $1 AND status = 'OPEN'", bet.id);
+    await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2', bet.stake, bet.user_id);
   }
   return bets.reduce((sum, bet) => sum + bet.stake, 0);
 }
 
-export function listBets(db: DatabaseSync, userId: number, raceId?: number): Bet[] {
-  return readBets(
+export async function listBets(db: Queries, userId: number, raceId?: number): Promise<Bet[]> {
+  return await readBets(
     db,
     raceId === undefined
-      ? db.prepare('SELECT * FROM bets WHERE user_id = ? ORDER BY id DESC LIMIT 100').all(userId)
-      : db.prepare('SELECT * FROM bets WHERE user_id = ? AND race_id = ? ORDER BY id DESC').all(userId, raceId),
+      ? await db.all('SELECT * FROM bets WHERE user_id = $1 ORDER BY id DESC LIMIT 100', userId)
+      : await db.all('SELECT * FROM bets WHERE user_id = $1 AND race_id = $2 ORDER BY id DESC', userId, raceId),
   );
 }
 
 /** Turns rows of the bets table into bets with the dogs' names. */
-export function readBets(db: DatabaseSync, rows: Record<string, unknown>[]): Bet[] {
-  const races = new Map<number, Race>();
+export async function readBets(db: Queries, rows: Record<string, unknown>[]): Promise<Bet[]> {
+  if (rows.length === 0) return [];
+  const races = await getRaces(db, [...new Set(rows.map((row) => Number(row.race_id)))]);
   return rows.map((row) => {
     const id = Number(row.race_id);
-    const race = races.get(id) ?? getRace(db, id);
-    races.set(id, race);
+    const race = races.get(id)!;
     const nameOf = (trap: unknown) => race.runners[Number(trap) - 1].name;
     return {
       id: Number(row.id),

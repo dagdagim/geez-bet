@@ -6,7 +6,7 @@ import { currentUser } from '@/lib/session';
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await currentUser();
   const id = Number((await params).id);
-  const picture = user && Number.isSafeInteger(id) ? readScreenshot(getDb(), id, user) : null;
+  const picture = user && Number.isSafeInteger(id) ? await readScreenshot(await getDb(), id, user) : null;
   if (!picture) return new Response('Not found', { status: 404 });
   return new Response(picture, {
     headers: {

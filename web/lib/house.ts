@@ -1,5 +1,5 @@
 // Settings an admin can change at any moment. Money is in whole cents.
-import type { DatabaseSync } from 'node:sqlite';
+import type { Queries } from './db.ts';
 
 export type House = {
   /** Players can place bets. Races run either way. */
@@ -28,11 +28,12 @@ export const DEFAULT_HOUSE: House = {
   announcement: '',
 };
 
-export function getHouse(db: DatabaseSync): House {
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'house'").get();
+export async function getHouse(db: Queries): Promise<House> {
+  const row = await db.get("SELECT value FROM settings WHERE key = 'house'");
   return { ...DEFAULT_HOUSE, ...(row ? JSON.parse(String(row.value)) : {}) };
 }
 
-export function saveHouse(db: DatabaseSync, change: Partial<House>) {
-  db.prepare("INSERT OR REPLACE INTO settings VALUES ('house', ?)").run(JSON.stringify({ ...getHouse(db), ...change }));
+export async function saveHouse(db: Queries, change: Partial<House>) {
+  const house = JSON.stringify({ ...(await getHouse(db)), ...change });
+  await db.run("INSERT INTO settings VALUES ('house', $1) ON CONFLICT (key) DO UPDATE SET value = $1", house);
 }
