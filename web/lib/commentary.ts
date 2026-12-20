@@ -1,0 +1,89 @@
+// Decides what the commentator says and when. Every line describes the run as it is at that moment.
+import { LENGTH, SPEED, distance, orderAt, type RacePlan } from './race-plan.ts';
+
+/** Where each recorded line starts in its audio file and how long it lasts, in seconds. */
+type Spans = Record<string, number[]>;
+export type Clips = { words: Record<string, string>; any: Spans; dogs: Record<string, Spans> };
+/** `name` is the dog the line is about, or null. `at` is in seconds from the traps opening. */
+export type Line = { at: number; seconds: number; key: string; name: string | null; text: string };
+
+const PAUSE = 0.14;
+
+export function callRace(race: RacePlan, names: Map<number, string>, clips: Clips): Line[] {
+  const lines: Line[] = [];
+  const spanOf = (key: string, trap: number | null) =>
+    (trap === null ? clips.any : clips.dogs[names.get(trap)!])[key][1];
+  const say = (at: number, key: string, trap: number | null = null) => {
+    const name = trap === null ? null : names.get(trap)!;
+    const seconds = spanOf(key, trap);
+    lines.push({ at, seconds, key, name, text: clips.words[key].replace('{}', name ?? '') });
+    return at + seconds + PAUSE;
+  };
+
+  say(-4.3, 'intraps');
+  say(-2.2, 'hare');
+  let t = say(0.12, 'off');
+
+  // ---- the run, up to the line
+  const line = race.plans.get(race.order[0])!.finish;
+  const used = new Set<string>();
+  let called = 0; // the leader the listener last heard about
+  let last = 0; // the dog just named
+  let turn = 0;
+  while (t < line) {
+    const order = orderAt(race, t);
+    const [first, second, third] = order;
+    const gap = (distance(race, first, t) - distance(race, second, t)) / LENGTH;
+    const before = orderAt(race, Math.max(0.5, t - 2.5));
+    const mover = order.slice(1, 4).find((trap) => before.indexOf(trap) - order.indexOf(trap) >= 2);
+    const late = t > line - 4.2;
+
+    const wanted: [string, number | null][] = [];
+    if (called === 0) {
+      wanted.push([turn % 2 === race.order[0] % 2 ? 'break' : 'break2', first]);
+    } else if (late && !used.has('late')) {
+      wanted.push(['late', first]);
+    } else if (first !== called) {
+      wanted.push(['front', first]);
+    } else if (late) {
+      if (gap < 0.5) wanted.push(['and', second], ['close', null]);
+      else wanted.push(['chase', second]);
+    } else if (turn === 1 && second !== last) {
+      wanted.push(['from', second]);
+    } else if (turn === 2 && used.has('from') && third !== last) {
+      wanted.push(['then', third]);
+    } else {
+      if (mover && !used.has(`move${mover}`)) wanted.push(['move', mover]);
+      if (gap > 1.2 && !used.has('clear')) wanted.push(['clear', null]);
+      if (gap < 0.3 && !used.has('close')) wanted.push(['close', null]);
+      if (!used.has('last')) wanted.push(['last', order[5]]);
+    }
+    // Something true to say when none of the above fits.
+    if (gap < 0.5) wanted.push(['close', null]);
+    wanted.push(['lead3', first], ['from', second], ['lead2', first], ['then', third], ['lead', first], ['and', second]);
+    // Take the first line that is new and is over before the winner gets there.
+    const next = wanted.find(
+      ([key, trap]) =>
+        !used.has(key + (trap ?? '')) && key !== lines[lines.length - 1].key && trap !== last &&
+        t + spanOf(key, trap) < line - 0.1,
+    );
+    if (!next) {
+      t += 0.25;
+      continue;
+    }
+    const [key, trap] = next;
+    used.add(key).add(key + (trap ?? ''));
+    if (trap === first) called = first;
+    last = trap ?? 0;
+    t = say(t, key, trap);
+    turn++;
+  }
+
+  // ---- the result
+  const [winner, second, third] = race.order;
+  const tight = (race.plans.get(second)!.finish - line) * SPEED < LENGTH * 0.35;
+  t = say(line + 0.05, tight ? 'win2' : 'win', winner);
+  t = say(Math.max(t, race.plans.get(second)!.finish), 'second', second);
+  say(Math.max(t, race.plans.get(third)!.finish), 'third', third);
+  return lines;
+}
