@@ -21,6 +21,7 @@ COATS={1:((.030,.055,.125),(.085,.165,.335),(.25,.42,.66),(.012,.014,.020),0),  
  8:((.120,.120,.130),(.295,.295,.310),(.62,.62,.64),(.055,.055,.060),0)}           # steel grey
 RED,WHITE,BLUE,YELLOW,GREEN,BLACK,ORANGE,PINK=[(.10,.07,.74),(.93,.94,.94),(.62,.22,.05),(.06,.78,.96),(.18,.42,.05),(.055,.05,.05),(.04,.40,.94),(.66,.48,.96)]
 CLOTH={1:(RED,WHITE),2:(WHITE,BLACK),3:(BLUE,WHITE),4:(YELLOW,BLACK),5:(GREEN,WHITE),6:(BLACK,YELLOW),7:(ORANGE,BLACK),8:(PINK,BLACK)}
+NUM={}
 def ss(x,a,b): t=np.clip((x-a)/(b-a),0,1); return t*t*(3-2*t)
 def blur(x,s): return cv2.GaussianBlur(x,(0,0),s)
 def ramp(t,c):
@@ -84,6 +85,8 @@ def build(n,k,P):
     sc=.40; c0=P0+ux*-10+uy*60; M=cv2.getRotationMatrix2D((120,120),-np.degrees(ca),sc); M[:,2]+=c0-120; nm=cv2.warpAffine(num,M,(W,H),flags=cv2.INTER_AREA)
     cloth=np.ones((H,W,1),np.float32)*np.array(ink_c,np.float32); edge=np.clip(ss(np.abs(v-100),0,3.5)+ss(u+49,0,3)*0,0,1); cloth=cloth*(1-nm[...,None])+np.array(ink,np.float32)*nm[...,None]
     fold=np.sin(u*.10+v*.03+n*.7)*.05+np.sin(u*.21-v*.02+n*1.3)*.03; sh=(.62+.42*form+fold+micro*1.2)*(1-.28*ss(v,40,112)); cloth=np.clip(cloth*sh[...,None],0,1)
+    # where the number and the plain cloth around it lie, for horse_sheet.py
+    NUM[k,n]=cell(nm),cell(ss(u,-54,-49)*(1-ss(u,20,26))*ss(v,16,22)*(1-ss(v,98,103))*cm)
     drop=np.clip(blur(cm,5)-cm,0,1)*.7; col=col*(1-drop[...,None]); col=col*(1-cm[...,None])+cloth*cm[...,None]
     # girth strap and saddle flap
     # ---- rider
@@ -121,7 +124,7 @@ if __name__=='__main__':
         for k in range(1,9):
             S=np.zeros((CH*4,CW*4,4),np.float32)
             for n in range(N):
-                c=cell(build(n,k,PS[n])); r,q=divmod(n,4); S[r*CH:(r+1)*CH,q*CW:(q+1)*CW]=c
+                c=cell(build(n,k,PS[n])); np.savez_compressed(f'horse/number-{k}-{n:02d}.npz',digit=NUM[k,n][0],cloth=NUM[k,n][1]); r,q=divmod(n,4); S[r*CH:(r+1)*CH,q*CW:(q+1)*CW]=c
                 if k==1: sh.append(np.clip(c[...,3].sum(0)/130,0,1))
             a=S[...,3:]; rgb=np.where(a>.004,S[...,:3]/np.maximum(a,.004),0); im=Image.fromarray((np.dstack([rgb[...,::-1],a])*255+.5).astype(np.uint8),'RGBA'); f=f'{out}/horse-{k}.webp'; im.save(f,quality=80,alpha_quality=85,method=6); print(k,os.path.getsize(f)//1024,'KB',im.size,flush=True)
         SH=40; S=np.zeros((SH*N,CW),np.float32); y=np.linspace(-1,1,SH)[:,None]

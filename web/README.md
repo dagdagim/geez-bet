@@ -195,7 +195,10 @@ python keno_voice.py ../public/keno/numbers.mp3 ../lib/keno-clips.json   # the K
   by eguobyte (CC0). The paws, traps and hare were made for this site.
 - `horse-1` to `horse-8` and `horse-shadow` are made from Eadweard Muybridge's photographs of a galloping horse
   (Animal Locomotion, plate 626, 1887), which are in the public domain. Coats, jockeys' silks, saddle cloths and tack
-  were added for this site.
+  were added for this site. In `art/`, run `horse_cut.py`, `horse_level.py` and `horse_coats.py <folder>`, then
+  `horse_real.py <folder> <frames>` and `horse_sheet.py <frames> <folder> <out>`. The last two give each frame photo
+  detail with Stable Diffusion 1.5 ([Realistic Vision 5.1](https://huggingface.co/SG161222/Realistic_Vision_V5.1_noVAE),
+  CreativeML OpenRAIL-M), held to its shape by ControlNet tile; see the top of `horse_real.py`.
 - The hooves and the starting bell were made for this site.
 - The stadium, traps, starting gate, rail and winning post were modelled and rendered for this site in Blender. `sand`, `grass` and
   the concrete and metal surfaces are from [Poly Haven](https://polyhaven.com) (CC0).

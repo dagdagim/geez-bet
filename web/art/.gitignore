@@ -4,3 +4,6 @@ render/
 tmp.wav
 __pycache__/
 horse/
+sd/
+real/
+models/
