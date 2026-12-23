@@ -44,6 +44,36 @@ def mat(name, color, rough=.4, metal=0., coat=0., emit=0., ior=None):
     if ior: b.inputs['IOR'].default_value = ior
     return m
 def paint(name, color, metal=.25): return mat(name, color, .32, metal, coat=1.)
+def leather(name, base, areas=()):
+    """Matt racing leather with a fine grain and soft folds. `areas` colours parts of it, by where they are on the rider:
+    (colour, [(x from, x to, |y| from, z from, z to), ...]), each a sewn-on panel."""
+    m = mat(name, base, .55, coat=.12); nt = m.node_tree; N = nt.nodes; L = nt.links
+    b = next(n for n in N if n.type == 'BSDF_PRINCIPLED'); tc = N.new('ShaderNodeTexCoord')
+    grain = N.new('ShaderNodeTexNoise'); grain.inputs['Scale'].default_value = 160; grain.inputs['Detail'].default_value = 6
+    folds = N.new('ShaderNodeTexNoise'); folds.inputs['Scale'].default_value = 7; folds.inputs['Detail'].default_value = 2
+    for t in (grain, folds): L.new(tc.outputs['Object'], t.inputs['Vector'])
+    b1 = N.new('ShaderNodeBump'); b1.inputs['Strength'].default_value = .06
+    b2 = N.new('ShaderNodeBump'); b2.inputs['Strength'].default_value = .3
+    L.new(grain.outputs['Fac'], b1.inputs['Height']); L.new(folds.outputs['Fac'], b2.inputs['Height'])
+    L.new(b1.outputs['Normal'], b2.inputs['Normal']); L.new(b2.outputs['Normal'], b.inputs['Normal'])
+    xyz = N.new('ShaderNodeSeparateXYZ'); L.new(tc.outputs['Object'], xyz.inputs[0])
+    def op(kind, a, v):
+        n = N.new('ShaderNodeMath'); n.operation = kind; L.new(a, n.inputs[0])
+        if isinstance(v, (int, float)): n.inputs[1].default_value = v
+        else: L.new(v, n.inputs[1])
+        return n.outputs[0]
+    ay = op('ABSOLUTE', xyz.outputs[1], 0)
+    rgb = N.new('ShaderNodeRGB'); rgb.outputs[0].default_value = (*base, 1); colour = rgb.outputs[0]
+    for col, boxes in areas:
+        mask = None
+        for x0, x1, y0, z0, z1 in boxes:
+            k = op('MULTIPLY', op('MULTIPLY', op('GREATER_THAN', xyz.outputs[0], x0), op('LESS_THAN', xyz.outputs[0], x1)),
+                   op('MULTIPLY', op('GREATER_THAN', ay, y0), op('MULTIPLY', op('GREATER_THAN', xyz.outputs[2], z0), op('LESS_THAN', xyz.outputs[2], z1))))
+            mask = k if mask is None else op('MAXIMUM', mask, k)
+        mix = N.new('ShaderNodeMix'); mix.data_type = 'RGBA'; L.new(mask, mix.inputs[0]); L.new(colour, mix.inputs[6])
+        mix.inputs[7].default_value = (*col, 1); colour = mix.outputs[2]
+    L.new(colour, b.inputs['Base Color'])
+    return m
 GLASS = mat('glass', (.006, .008, .012), .03, coat=1., ior=1.5)
 RUBBER = mat('rubber', (.018, .018, .019), .82)
 TREAD = mat('tread', (.025, .025, .027), .6)                       # a slick, worn smooth and a little shiny
@@ -322,23 +352,31 @@ def build_bike(n):
     box('peg', .76, .82, -.25, -.16, .49, .52, CHROME)
     wheel('rear', RX, RR, RR, .216, .19, -.095, 5, caliper, False, .5)
     wheel('front', FX, FR, FR, .216, .12, -.06, 5, caliper, True, .74)
-    # the rider, tucked in behind the screen: a figure from joined, rounded shapes
-    def limbs(y):
-        s_ = -1 if y < 0 else 1
-        return [('cap', (1.27, .2 * s_, 1.06), (1.42, .26 * s_, .9), .095), ('cap', (1.42, .26 * s_, .9), (1.62, .17 * s_, .97), .08),
-                ('cap', (.88, .15 * s_, .97), (1.2, .28 * s_, .74), .14), ('cap', (1.2, .28 * s_, .74), (.94, .23 * s_, .52), .1),
-                ('ball', (1.26, .2 * s_, 1.07), (.11, .1, .1)), ('ball', (1.04, .22 * s_, .62), (.11, .08, .12))]
-    blob('Suit', [('cap', (.88, 0, 1.0), (1.24, 0, 1.1), .2), ('ball', (.84, 0, .99), (.2, .24, .17)), ('ball', (1.2, 0, 1.05), (.2, .25, .16)),
-                  ('ball', (1.0, 0, 1.14), (.24, .15, .12)), ('cap', (1.3, 0, 1.12), (1.38, 0, 1.13), .09)]
-         + limbs(-1) + limbs(1), LEATHER)
-    blob('Stripe', [('cap', (.97, -.23, .93), (1.16, -.33, .77), .085), ('cap', (1.3, -.27, 1.03), (1.41, -.31, .91), .07)], LEATHER2)
-    blob('Glove', [('ball', (1.65, -.17, .98), (.09, .07, .075)), ('ball', (1.65, .17, .98), (.09, .07, .075))], BLACK)
-    blob('Boot', [('cap', (.95, -.23, .55), (.88, -.22, .41), .085), ('cap', (.88, -.22, .43), (1.03, -.22, .45), .07),
-                  ('cap', (.95, .23, .55), (.88, .22, .41), .085)], mat('boot', (.88, .88, .88), .4))
-    blob('Slider', [('ball', (1.21, -.4, .73), (.07, .03, .07))], mat('puck', (.92, .85, .15), .5))
-    blob('Helmet', [('ball', (1.45, 0, 1.15), (.25, .2, .2)), ('ball', (1.34, 0, 1.19), (.16, .17, .15)), ('ball', (1.57, 0, 1.08), (.12, .14, .1)),
-                    ('ball', (1.27, 0, 1.24), (.1, .05, .05))], paint('lid', main), .007)
-    blob('Visor', [('ball', (1.58, -.02, 1.165), (.08, .175, .06))], mat('visor', (.01, .012, .02), .02, .7, coat=1.), .005)
+    # The rider, tucked in behind the screen. Dark leathers (white for the black bike) with panels in the team's colours, so
+    # he stands out from his bike: shoulders and back in the main colour, a stripe down the side and forearms in the second,
+    # and a helmet in the second colour too. A hump behind the helmet, a slider on the knee, black gloves and boots. Limbs are a grown man's.
+    base = (.85, .85, .84) if n == 4 else (.026, .026, .03)
+    SUIT = leather('suit', base, [
+        (main, [(1.15, 1.4, .14, 1.03, 1.3), (.9, 1.26, 0, 1.12, 1.3)]),
+        (second, [(1.46, 1.66, .19, .8, 1.1), (.84, 1.24, .15, 1.0, 1.04)])])
+    def limbs(s_):
+        sh, el, wr = (1.27, .19 * s_, 1.06), (1.43, .28 * s_, .91), (1.62, .17 * s_, .975)
+        hip, kn, an = (.86, .14 * s_, .97), (1.2, .35 * s_, .75), (.95, .23 * s_, .53)
+        return [('cap', sh, el, .078), ('cap', el, wr, .064), ('cap', hip, kn, .122), ('cap', kn, an, .088),
+                ('ball', sh, (.1, .09, .09)), ('ball', (1.05, .26 * s_, .63), (.1, .075, .11))]
+    blob('Suit', [('ball', (.83, 0, .98), (.18, .21, .15)), ('cap', (.88, 0, 1.0), (1.24, 0, 1.09), .17),
+                  ('ball', (1.2, 0, 1.04), (.17, .21, .14)), ('cap', (1.3, 0, 1.11), (1.38, 0, 1.13), .075)]
+         + limbs(-1) + limbs(1), SUIT)
+    blob('Hump', [('ball', (1.13, 0, 1.17), (.19, .09, .075)), ('ball', (1.25, 0, 1.19), (.08, .07, .06))], leather('hump', main))
+    blob('Glove', [('ball', (1.655, -.17, .98), (.075, .06, .065)), ('ball', (1.655, .17, .98), (.075, .06, .065)),
+                   ('ball', (1.67, -.2, 1.0), (.05, .03, .03))], leather('glove', (.02, .02, .022), [(main, [(1.6, 1.75, .19, .98, 1.1)])]))
+    blob('Boot', [('cap', (.95, -.23, .56), (.88, -.22, .41), .09), ('cap', (.88, -.22, .43), (1.04, -.22, .45), .072),
+                  ('cap', (.95, .23, .56), (.88, .22, .41), .09)], leather('boot', (.03, .03, .033), [((.85, .85, .84), [(.8, 1.1, .2, .38, .47)])]))
+    blob('Slider', [('ball', (1.21, -.43, .74), (.08, .02, .05))], mat('puck', (.92, .85, .15), .5))
+    blob('Helmet', [('ball', (1.45, 0, 1.15), (.24, .19, .19)), ('ball', (1.34, 0, 1.18), (.15, .16, .14)), ('ball', (1.56, 0, 1.08), (.12, .13, .1))],
+         paint('lid', second), .007)
+    blob('Spoiler', [('cap', (1.27, 0, 1.255), (1.33, 0, 1.27), .035)], paint('spoiler', main), .006)
+    blob('Visor', [('ball', (1.575, -.03, 1.155), (.1, .19, .075))], mat('visor', (.32, .16, .62), .06, 1., coat=1.), .005)
     return {'middle_x': 1.06, 'wheels': [(RX, RR, RR), (FX, FR, FR)], 'front': 2.1, 'back': .0, 'top': 1.32}
 
 # ---------------------------------------------------------------- light: a floodlit circuit at night
@@ -392,7 +430,7 @@ for n in NUMBERS:
     if RIDER:
         for o in sc.objects:
             if o.type in ('LIGHT', 'CAMERA'): continue
-            o.is_holdout = o.name.split('.')[0] not in ('Suit', 'Stripe', 'Glove', 'Boot', 'Slider', 'Helmet', 'Visor')
+            o.is_holdout = o.name.split('.')[0] not in ('Suit', 'Hump', 'Glove', 'Boot', 'Slider', 'Helmet', 'Spoiler', 'Visor')
             if o.name == 'ground': o.hide_render = True
         sc.cycles.samples = 32; sc.render.filepath = OUT + f'{KIND}-rider.png'
         bpy.ops.render.render(write_still=True); print('rendered', KIND, 'rider', flush=True); break

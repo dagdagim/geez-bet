@@ -16,7 +16,7 @@ const CARDS: Record<Here, { title: string; about: string; href: string }> = {
   cars: { title: 'Car racing', about: 'Six racing cars, flat out from the lights to the flag.', href: '/cars' },
   keno: { title: 'Keno', about: `Pick 1 to ${MAX_PICKS} of ${NUMBERS}. A draw every 3 minutes.`, href: '/keno' },
   spin: { title: 'Spin', about: 'A wheel of 0 to 36. A number pays 36 times. A spin every 3 minutes.', href: '/spin' },
-  bingo: { title: 'Bingo', about: 'Numbered cards, 35 balls of 75. Lines pay up to 100 times. A draw every 4 minutes.', href: '/bingo' },
+  bingo: { title: 'Bingo', about: 'Numbered cards, 35 balls of 75. The more lines, the more a card pays. A draw every 4 minutes.', href: '/bingo' },
 };
 
 /** What a place still has to do before it can sell a game. */

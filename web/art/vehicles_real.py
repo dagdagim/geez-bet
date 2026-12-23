@@ -4,7 +4,9 @@ python vehicles_real.py <car|bike> <models folder> <out folder> [numbers, such a
 Each render goes through Stable Diffusion 1.5 (Realistic Vision 5.1) image to image, held to its shape by the tile
 ControlNet and sped up by the LCM LoRA, so paint, rubber, carbon and the rider's suit look real and the shapes and
 wheel positions stay where vehicles.py measured them. The models folder holds rv/, tile/, lcm/ and vae/.
-The outline comes from the render's own alpha, and the number is copied back from the render, where it is exact."""
+Cars: the outline comes from the render's own alpha, and the number is copied back from the render, where it is exact.
+Bikes: a freer pass, so the rider comes out as a real person and not a doll, which can move the outline a little; it
+writes render/bike-N-sd.png only, and bike_cut.py cuts each one out and writes the pictures the race uses."""
 import sys, os, json, time, numpy as np, torch
 from PIL import Image, ImageFilter
 from diffusers import StableDiffusionControlNetImg2ImgPipeline, ControlNetModel, AutoencoderKL, LCMScheduler
@@ -17,20 +19,27 @@ torch.set_num_threads(os.cpu_count() or 8)
 
 COLOURS = {1: 'red and white', 2: 'blue and orange', 3: 'white and navy blue', 4: 'black and gold', 5: 'orange and black',
            6: 'green and white'}
+# The rider's leathers are dark with panels in the team's colours (white on the black bike), and his helmet is in the
+# second colour: vehicles.py paints him so, to stand out from his bike.
+SUIT = {1: 'black leather racing suit with red shoulders, white helmet', 2: 'black leather racing suit with blue shoulders, orange helmet',
+        3: 'black leather racing suit with white shoulders, navy blue helmet', 4: 'white leather racing suit with black shoulders, gold helmet',
+        5: 'black leather racing suit with orange shoulders, black helmet', 6: 'black leather racing suit with green shoulders, white helmet'}
 if KIND == 'car':
     WIDTH, STRENGTH, CONTROL = 1344, .45, .8
-    WORDS = '{c} GT race car, number {n}, glossy paint, carbon fibre wing, racing slick tyres, alloy wheels'
 else:
-    WIDTH, STRENGTH, CONTROL = 896, .55, .75
-    WORDS = ('{c} superbike racing motorcycle, number {n}, a real professional rider in a {c} leather racing suit and full face '
-             'helmet, tucked in, gloves, racing boots, alloy wheels, slick tyres')
-# Bikes: a second, closer and freer pass on the rider alone, where the first leaves too little of a person. It is kept
-# only where render/bike-rider.png (vehicles.py bike rider) shows the rider, so the bike stays as it was.
-RIDER = (300, 40, 700, 400)                                                    # in render pixels: left, top, right, bottom
-RIDER_WORDS = ('close-up photograph of a professional motorcycle racer tucked down on a superbike, {c} leather racing suit '
-               'with knee sliders and shoulder armour, seams and creases in the leather, matching full face helmet with a '
-               'dark visor, leather gloves, racing boots, sharp focus, highly detailed, realistic')
-NEG = 'cartoon, toy, plastic, 3d render, cgi, clay, painting, drawing, blurry, deformed, extra limbs, text, watermark, logo'
+    # Any closer to the render and the rider stays a doll; any freer and the wheels leave the places the race turns.
+    WIDTH, STRENGTH, CONTROL = 896, .65, .5
+NEG = ('cartoon, toy, plastic, 3d render, cgi, clay, mannequin, robot, doll, action figure, painting, drawing, illustration, '
+       'anime, blurry, deformed, extra limbs, text, watermark, logo')
+
+def words(n):
+    if KIND == 'car':
+        return (f'professional motorsport photograph, {COLOURS[n]} GT race car, number {n}, glossy paint, carbon fibre wing, '
+                'racing slick tyres, alloy wheels, sharp focus, highly detailed, realistic, 8k, plain dark grey background')
+    # Kept under CLIP's 77 tokens, so the backdrop is still read.
+    return (f'professional motorsport photograph, side view of a real human motorcycle racer riding a {COLOURS[n]} superbike '
+            f'on a race track, tucked down behind the windscreen, {SUIT[n]} with a mirrored visor, gloves, racing boots, '
+            f'real person, number {n}, sharp focus, DSLR, plain dark grey background')
 
 cn = ControlNetModel.from_pretrained(MODELS + 'tile')
 pipe = StableDiffusionControlNetImg2ImgPipeline.from_pretrained(
@@ -43,7 +52,7 @@ meta = json.load(open(HERE + KIND + '.json'))
 # Where the number is painted, in render pixels. Every car has the same body and every bike the same fairing, so it is
 # the same place on all six: the white disc on a car's door; the white panels low on a bike's fairing and on its tail.
 DISCS = {'car': [(748, 272, 61)], 'bike': []}
-BOXES = {'car': [], 'bike': [[(502, 343), (607, 341), (600, 437), (494, 437)], [(150, 167), (245, 178), (230, 220), (153, 206)]]}
+BOXES = {'car': [], 'bike': []}
 
 def number_mask(w, h):
     from PIL import ImageDraw
@@ -60,27 +69,14 @@ for n in NUMBERS:
     H = int(round(WIDTH * h / w / 8)) * 8
     im = Image.fromarray(grey).resize((WIDTH, H), Image.LANCZOS)
     done = f'{HERE}{KIND}-{n}-sd.png'                                          # kept, so the rest can be redone quickly
-    o = Image.open(done).convert('RGB') if os.path.exists(done) else pipe(f'professional motorsport photograph, {WORDS.format(c=COLOURS[n], n=n)}, sharp focus, highly detailed, realistic, '
-             '8k, plain dark grey background', negative_prompt=NEG, image=im, control_image=im, strength=STRENGTH,
+    o = Image.open(done).convert('RGB') if os.path.exists(done) else pipe(words(n), negative_prompt=NEG, image=im, control_image=im, strength=STRENGTH,
              num_inference_steps=8, guidance_scale=1.2, controlnet_conditioning_scale=CONTROL,
              generator=torch.Generator().manual_seed(5)).images[0]
     o.save(done)
-    photo = np.asarray(o.resize((w, h), Image.LANCZOS)).astype(np.float32)
     if KIND == 'bike':
-        x0, y0, x1, y1 = RIDER
-        done = f'{HERE}{KIND}-{n}-rider.png'
-        crop = Image.fromarray(photo[y0:y1, x0:x1].clip(0, 255).astype(np.uint8)).resize(((x1 - x0) * 2, (y1 - y0) * 2), Image.LANCZOS)
-        r = Image.open(done).convert('RGB') if os.path.exists(done) else pipe(
-            RIDER_WORDS.format(c=COLOURS[n]), negative_prompt=NEG, image=crop, control_image=crop, strength=.8,
-            num_inference_steps=8, guidance_scale=1.2, controlnet_conditioning_scale=.35,
-            generator=torch.Generator().manual_seed(7)).images[0]
-        r.save(done)
-        r = np.asarray(r.resize((x1 - x0, y1 - y0), Image.LANCZOS)).astype(np.float32)
-        # Where the rider is, a little wider, with a soft edge.
-        body = Image.open(f'{HERE}{KIND}-rider.png').getchannel('A').crop(RIDER)
-        body = body.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(3))
-        blend = (np.asarray(body, np.float32) / 255)[..., None]
-        photo[y0:y1, x0:x1] = r * blend + photo[y0:y1, x0:x1] * (1 - blend)
+        print(KIND, n, round(time.time() - t), 's', flush=True)
+        continue                                                               # bike_cut.py does the rest
+    photo = np.asarray(o.resize((w, h), Image.LANCZOS)).astype(np.float32)
     keep = number_mask(w, h)
     photo = photo * (1 - keep) + rgb * keep                                     # the number, exact
     # A light sharpen for the size it is shown at, then the render's outline.

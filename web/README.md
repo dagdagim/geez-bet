@@ -225,7 +225,9 @@ python keno_voice_am.py ../public/keno/numbers-am.mp3 ../lib/keno-clips-am.json 
 - The motorbikes, cars and riders were modelled and rendered for this site in Blender, then given photo detail with
   Stable Diffusion 1.5 (Realistic Vision 5.1, as above) held to their shape by ControlNet tile. In `art/`, run
   `vehicles.py car` and `vehicles.py bike`, then `vehicles_real.py car <models> <out>` and `vehicles_real.py bike <models> <out>`.
-  The numbers are copied back from the render, so they stay exact. `engines.py <out>` makes the engine sounds from tones
+  A car's number is copied back from the render, so it stays exact. A bike's pass is freer, so its rider looks like a real
+  person; `bike_cut.py <BiRefNet lite .onnx> <out>` then cuts each bike out with the BiRefNet lite model (MIT) and writes
+  the race pictures. `engines.py <out>` makes the engine sounds from tones
   and noise; `asphalt` is from Poly Haven (CC0). The circuit wall is `scene.py wall motor` and `post.py <out> motor`.
 - The stadium, traps, starting gate, rail and winning post were modelled and rendered for this site in Blender. `sand`, `grass` and
   the concrete and metal surfaces are from [Poly Haven](https://polyhaven.com) (CC0).
