@@ -5,7 +5,7 @@ import type { Sport } from './sports.ts';
 
 export const METRE = 165;
 type Pace = {
-  /** One animal, nose to rump. */
+  /** One runner, nose to tail. */
   length: number;
   /** Units per second. */
   speed: number;
@@ -13,10 +13,18 @@ type Pace = {
   gap: number;
   /** The part of the race it takes to get up to speed. */
   ease: number;
+  /** How much each one surges and fades on the way, as a part of what a dog does. */
+  wobble: number;
+  /** The most lengths from the first to the last at the line, as shown. */
+  spread: number;
 };
 export const PACE: Record<Sport, Pace> = {
-  dogs: { length: 190, speed: 2100, gap: 0.07, ease: 0.05 },
-  horses: { length: 400, speed: 2800, gap: 0.17, ease: 0.08 },
+  dogs: { length: 190, speed: 2100, gap: 0.07, ease: 0.05, wobble: 1, spread: 4.2 },
+  horses: { length: 400, speed: 2800, gap: 0.17, ease: 0.08, wobble: 1, spread: 4.2 },
+  // 2.1 m and 4.6 m long, at about 180 and 195 km/h, from a standing start. They cover far more ground than a dog, so
+  // the same share of it would scatter them; they run nose to tail and swap places by a length or so.
+  motorbikes: { length: 350, speed: 8400, gap: 0.042, ease: 0.14, wobble: 0.2, spread: 4 },
+  cars: { length: 760, speed: 9000, gap: 0.084, ease: 0.15, wobble: 0.18, spread: 2.6 },
 };
 /** The broadcast runs this many seconds behind the real off, so the result is here before the traps open. */
 export const START_DELAY = 1.6;
@@ -33,14 +41,14 @@ export function planRace(sport: Sport, result: RunResult, seconds: number): Race
   const pace = PACE[sport];
   // In lengths. Long gaps are squeezed so that the field stays in view.
   const gaps = result.times.map((time) => (time - result.times[0]) / pace.gap);
-  const squeeze = Math.min(1, 4.2 / (gaps[gaps.length - 1] || 1));
+  const squeeze = Math.min(1, pace.spread / (gaps[gaps.length - 1] || 1));
   const plans = new Map<number, Plan>();
   result.order.forEach((trap, i) => {
     const seed = i * 17 + Math.round(result.times[i] * 100);
     plans.set(trap, {
       finish: seconds + (gaps[i] * squeeze * pace.length) / pace.speed,
-      a: (noise(seed) - 0.5) * 0.028,
-      b: (noise(seed + 1) - 0.5) * 0.013,
+      a: (noise(seed) - 0.5) * 0.028 * pace.wobble,
+      b: (noise(seed + 1) - 0.5) * 0.013 * pace.wobble,
       phase: noise(seed + 2),
       cadence: 0.96 + noise(seed + 3) * 0.08,
     });

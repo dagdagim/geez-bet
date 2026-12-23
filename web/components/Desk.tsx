@@ -83,8 +83,8 @@ export function Desk({ game, rights, now, recent, till }: Props) {
           ? <KenoTable room={game.keno} signedIn rights={rights} onSold={onSold} />
           : <KenoTable room={game.keno} signedIn rights={rights} intro={<GameRequest game="keno" rights={rights} />} />
       ) : game.race ? (
-        game.sport === 'horses' && rights.horses !== 'ALLOWED'
-          ? <RaceRoom room={game.race} signedIn rights={rights} intro={<GameRequest game="horses" rights={rights} />} />
+        game.sport !== 'dogs' && rights[game.sport] !== 'ALLOWED'
+          ? <RaceRoom room={game.race} signedIn rights={rights} intro={<GameRequest game={game.sport} rights={rights} />} />
           : <RaceRoom room={game.race} signedIn rights={rights} onSold={onSold} />
       ) : (
         <Waiting>

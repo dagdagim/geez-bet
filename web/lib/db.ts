@@ -4,7 +4,7 @@ import { attachDatabasePool } from '@vercel/functions';
 import pg from 'pg';
 import { DEFAULT_RULES } from './racing.ts';
 import { changeRules, nextRules } from './schedule.ts';
-import { ALL_SPORTS, FIRST_HORSE_RACE } from './sports.ts';
+import { ALL_SPORTS, SPORTS } from './sports.ts';
 
 type Row = Record<string, unknown>;
 
@@ -258,6 +258,8 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
   ALTER TABLE game_access
     ADD CONSTRAINT game_access_game_check CHECK (game IN ('horses', 'keno', 'spin', 'motorbikes', 'cars'));
   `,
+  // Motorbike and car races. Nothing to change in the tables: running the steps again adds their first rules, below.
+  'SELECT 1',
 ];
 
 const queries = ({ query }: Connection): Queries => ({
@@ -299,7 +301,7 @@ export async function openDatabase(source: Source): Promise<Db> {
       for (const sport of ALL_SPORTS) {
         const { betting, results, ...card } = DEFAULT_RULES[sport];
         await connection.query('INSERT INTO programmes VALUES ($1, 0, $2, $3, false, $4) ON CONFLICT DO NOTHING', [
-          sport === 'horses' ? FIRST_HORSE_RACE : 0, betting, results, JSON.stringify(card),
+          SPORTS[sport].firstId, betting, results, JSON.stringify(card),
         ]);
       }
     });

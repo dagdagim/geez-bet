@@ -1,4 +1,4 @@
-// Who may sell horse races, Keno and Spin. A place asks for a game, and an admin approves or refuses it.
+// Who may sell horse races, motorbike and car races, Keno and Spin. A place asks for a game, and an admin approves or refuses it.
 import { BetError } from './betting.ts';
 import type { Queries } from './db.ts';
 import { ALL_GAMES, GAMES, isGame, type Access, type Game, type Rights } from './games.ts';

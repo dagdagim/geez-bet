@@ -8,7 +8,7 @@ import { openDatabase } from '../lib/db.ts';
 import { newAnimal } from '../lib/racing.ts';
 import { buildRoom } from '../lib/room.ts';
 import { lastFinished, nextRules, raceIdAt, scheduleOf } from '../lib/schedule.ts';
-import { FIRST_HORSE_RACE, sportOf, type Selection } from '../lib/sports.ts';
+import { idsOf, sportOf, type Selection } from '../lib/sports.ts';
 import { sellTicket } from '../lib/tickets.ts';
 import { liteSource, START_BALANCE, testDatabase } from './helpers.ts';
 
@@ -117,7 +117,7 @@ test('a place sells horse races only once the admin has approved it, and Keno is
   await assert.rejects(() => askFor(db, other, ['horses'], now), BetError);
   assert.equal(await countRequests(db), 2);
   await setAccess(db, admin, now, other, 'horses', true, true);
-  assert.deepEqual(await rightsOf(db, other), { horses: 'ALLOWED', keno: 'ASKED', spin: 'NONE' });
+  assert.deepEqual(await rightsOf(db, other), { horses: 'ALLOWED', keno: 'ASKED', spin: 'NONE', motorbikes: 'NONE', cars: 'NONE' });
   await sell();
   await setAccess(db, admin, now, other, 'keno', false, true);
   assert.equal(await accessTo(db, other, 'keno'), 'REFUSED');
@@ -144,6 +144,7 @@ test('a site that ran eight horses goes to six from the next race, and dogs get 
   assert.equal((await nextRules(upgraded, 'horses')).rules.field, 6);
   assert.equal((await nextRules(upgraded, 'dogs')).rules.betting, 240_000);
   assert.equal((await nextRules(upgraded, 'horses')).rules.betting, 60_000);
-  assert.ok((await upgraded.all('SELECT first_id FROM programmes WHERE first_id >= $1', FIRST_HORSE_RACE)).length === 2);
+  const horses = await upgraded.all('SELECT first_id FROM programmes WHERE first_id BETWEEN $1 AND $2', ...idsOf('horses'));
+  assert.equal(horses.length, 2);
   await upgraded.close();
 });

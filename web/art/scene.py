@@ -1,4 +1,5 @@
-"""Path-traces the race night scenery with Blender's Cycles.  python scene.py <shot> [draft] [horses]
+"""Path-traces the race night scenery with Blender's Cycles.  python scene.py <shot> [draft] [horses|motor]
+Motor races use the horses' stadium and infield, with their own wall: python scene.py wall motor
 World is in metres: x is the way the dogs run, y is depth away from the camera, z is up."""
 import bpy, bmesh, math, random, sys, os
 from mathutils import Vector
@@ -11,6 +12,7 @@ BAY, TRAP_Y, BOX_L, BOX_H = .9, 8.3, 1.55, .98      # nearest lane centre is TRA
 FOCAL, CAM_H = 1452., 1.63                          # must match lib/race-view.ts
 RAIL_Y = 14.0
 if HORSES: TRAP_Y, RAIL_Y, CAM_H = 14.2, 22.0, 2.6
+if 'motor' in sys.argv: RAIL_Y = 22.5
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -399,6 +401,23 @@ elif shot == 'running-rail':                                            # white 
     tube((-9, RAIL_Y, 1.12), (13, RAIL_Y, 1.12), .062, w, 24)
     for k in range(-4, 7): tube((k*2., RAIL_Y+.34, 0), (k*2., RAIL_Y+.34, .70), .035, w); tube((k*2., RAIL_Y+.34, .70), (k*2., RAIL_Y, 1.12), .035, w)
     ortho(2, .62, 4, 960, 312); render('h-rail', 960, 312, 160)
+elif shot == 'wall':                                                    # a circuit's concrete wall and catch fence, 4 m that repeats
+    sc.render.film_transparent = True; world((.10, .14, .24), .8); flood_light()
+    con = wear(mat('con', (.62, .62, .6), .85), .3, 3); tex(con, PH+'concrete_wall_008_Diffuse.jpg', .45, tint=(.95, .95, .92))
+    red = wear(mat('cr', (.55, .02, .025), .6), .25, 4); white = wear(mat('cw', (.85, .85, .83), .6), .2, 4)
+    steel = wear(mat('fs', (.55, .57, .6), .35, .9), .3); wire = mat('fw', (.62, .64, .67), .4, .85)
+    x0, x1, top = -9, 13, .95
+    box(x0, x1, RAIL_Y, RAIL_Y+.6, 0, top, con, .03)                     # the wall, with a painted face of red and white blocks
+    for k in range(-4, 6):
+        box(k*2.+.01, k*2.+1.99, RAIL_Y-.004, RAIL_Y, .08, top-.06, red if k % 2 else white, .004)
+    box(x0, x1, RAIL_Y-.01, RAIL_Y+.62, top-.03, top+.02, con, .01)
+    for k in range(-2, 4):                                              # posts every 4 m, leaning a little towards the track
+        tube((k*4., RAIL_Y+.42, top), (k*4., RAIL_Y+.42, 3.05), .045, steel, 14); tube((k*4., RAIL_Y+.42, 3.05), (k*4., RAIL_Y+.12, 3.4), .045, steel, 14)
+    for z in (top+.12, 1.9, 3.0): tube((x0, RAIL_Y+.40, z), (x1, RAIL_Y+.40, z), .009, steel, 8)  # cables
+    for k in range(-90, 132):                                           # the mesh, 10 cm diamonds
+        x = k*.1; h = 3.0-top-.1
+        tube((x, RAIL_Y+.38, top+.1), (x+h, RAIL_Y+.38, 3.0), .0045, wire, 5); tube((x, RAIL_Y+.385, top+.1), (x-h, RAIL_Y+.385, 3.0), .0045, wire, 5)
+    ortho(2, 1.66, 4, 960, 840); render('m-rail', 960, 840, 160)        # z from -0.09 to 3.41
 elif shot == 'lure':
     sc.render.film_transparent = True; world((.10, .14, .24), .9); blob_lure(0, RAIL_Y-.14); flood_light(); ortho(-.18, .30, 1.2, 420, 210); render('lure', 420, 210, 160)
 elif shot == 'post':

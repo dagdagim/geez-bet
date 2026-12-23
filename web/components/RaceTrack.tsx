@@ -39,6 +39,8 @@ type Props = {
 const LOOKS_LIKE: Record<Sport, string> = {
   dogs: 'Six greyhounds racing on a floodlit sand track',
   horses: 'Horses and jockeys racing on floodlit grass',
+  motorbikes: 'Six riders racing motorbikes on a floodlit circuit',
+  cars: 'Six racing cars on a floodlit circuit',
 };
 const ZOOMS = [1, 1.3, 1.65, 2.1];
 

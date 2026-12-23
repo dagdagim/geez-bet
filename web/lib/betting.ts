@@ -8,7 +8,7 @@ import { createRace, quinellaPrices, type Race } from './racing.ts';
 import { lastFinished, raceIdAt, rulesOf, scheduleOf } from './schedule.ts';
 import { getSpinRules, getSpins, type Spin } from './spin.ts';
 import { FIRST_SPIN, isSpin, isSpot, lastSpun, numbersOf, spinIdAt, spinOdds, spinSchedule, spotOf, type Spot } from './spin-rules.ts';
-import { FIRST_HORSE_RACE, runnersOf, sportOf, SPORTS, type BetType, type Selection } from './sports.ts';
+import { ALL_SPORTS, idsOf, runnersOf, sportOf, SPORTS, type BetType, type Selection } from './sports.ts';
 
 type AnyBet = {
   id: number;
@@ -202,13 +202,14 @@ const selectionOf = (row: Record<string, unknown>): Selection => ({
 
 /** Pays open bets on finished races and draws into their accounts, for one player or for everyone. Safe to repeat. */
 export async function settleBets(db: Db, now: number, userId: number | null = null) {
-  const dogs = await lastFinished(db, 'dogs', now);
-  const horses = await lastFinished(db, 'horses', now);
+  // For each sport, from its first race to the last one finished, as pairs of ids.
+  const finished = await Promise.all(ALL_SPORTS.map(async (sport) => [idsOf(sport)[0], await lastFinished(db, sport, now)]));
   const due = (db: Queries) => db.all(
     `SELECT * FROM bets WHERE status = 'OPEN'
-     AND (race_id <= $1 OR race_id BETWEEN $2 AND $3 OR draw_id <= $4 OR draw_id BETWEEN $6 AND $7)
-     AND ($5::bigint IS NULL OR user_id = $5) ORDER BY id`,
-    dogs, FIRST_HORSE_RACE, horses, lastDrawn(now), userId, FIRST_SPIN, lastSpun(now),
+     AND (EXISTS (SELECT 1 FROM unnest($1::bigint[], $2::bigint[]) AS done(first, last) WHERE race_id BETWEEN first AND last)
+       OR draw_id <= $3 OR draw_id BETWEEN $5 AND $6)
+     AND ($4::bigint IS NULL OR user_id = $4) ORDER BY id`,
+    finished.map(([first]) => first), finished.map(([, last]) => last), lastDrawn(now), userId, FIRST_SPIN, lastSpun(now),
   );
   if ((await due(db)).length === 0) return;
   await db.transaction(async (db) => {

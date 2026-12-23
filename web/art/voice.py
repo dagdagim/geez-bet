@@ -1,9 +1,10 @@
-"""Records the race commentator with the Kokoro voice model (Apache 2.0): python voice.py <dogs|horses> <names.ts> <audio folder> <clips.json>"""
+"""Records the race commentator with the Kokoro voice model (Apache 2.0):
+python voice.py <dogs|horses|motorbikes|cars> <names.ts> <audio folder> <clips.json>"""
 import sys, re, json, os, subprocess, numpy as np, soundfile as sf
 from kokoro_onnx import Kokoro
 import imageio_ffmpeg
 FF = imageio_ffmpeg.get_ffmpeg_exe()
-HORSES = sys.argv[1] == 'horses'
+SPORT = sys.argv[1]; HORSES = SPORT != 'dogs'   # every race but a dog race calls its runners by number, with the horses' lines
 names = re.findall(r"'([^']+)'", open(sys.argv[2]).read()); out = sys.argv[3]; os.makedirs(out, exist_ok=True)
 NUMBERS = ('One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight')
 names += ['Number ' + n for n in NUMBERS] if HORSES else ['Trap ' + n for n in NUMBERS[:6]]  # for those whose own name is not recorded
@@ -21,6 +22,7 @@ LINES = {
 ANY = {
  'intraps': ("The dogs are in the traps.", 1.05, 1.0), 'ready': ("Here comes the hare!", 1.08, 1.02), 'off': ("And they're off!", 1.05, 1.08),
  'close': ("There's nothing between them!", 1.3, 1.08), 'clear': ("Going further clear!", 1.25, 1.06), 'photo': ("It's desperately close!", 1.2, 1.09)}
+MOTOR = {'motorbikes': 'bikes', 'cars': 'cars'}.get(SPORT)
 if HORSES:
     LINES['break2'] = ("{} is away smartly!", 1.25, 1.03); LINES['lead3'] = ("{} takes them along!", 1.25, 1.04)
     ANY['intraps'] = ("The horses are in the gate.", 1.05, 1.0); ANY['ready'] = ("They're all in, and ready to run.", 1.1, 1.02)
@@ -36,7 +38,10 @@ def pack(lines, name, path):
     sf.write('tmp.wav', np.concatenate(parts).astype(np.float32), SR)
     fx = 'highpass=f=150,acompressor=threshold=-22dB:ratio=5:attack=3:release=70:makeup=3,equalizer=f=2600:t=q:w=1.1:g=4,equalizer=f=350:t=q:w=1:g=-2,alimiter=limit=.9'
     subprocess.run([FF, '-y', '-loglevel', 'error', '-i', 'tmp.wav', '-af', fx, '-ac', '1', '-ar', '24000', '-b:a', '40k', path], check=True); return spans
-clips = {'words': {k: v[0] for k, v in {**ANY, **LINES}.items()}, 'any': pack(ANY, '', f"{out}/{'any-horses' if HORSES else 'any'}.mp3"), 'names': {}}
+if MOTOR:
+    ANY['intraps'] = (f"The {MOTOR} are on the grid.", 1.05, 1.0); ANY['ready'] = ("The lights are coming on.", 1.08, 1.02)
+    ANY['off'] = ("And away they go!", 1.08, 1.08)
+clips = {'words': {k: v[0] for k, v in {**ANY, **LINES}.items()}, 'any': pack(ANY, '', f"{out}/{'any' if SPORT == 'dogs' else 'any-' + SPORT}.mp3"), 'names': {}}
 os.makedirs('spans', exist_ok=True)
 for n in names:                                        # carries on where it stopped
     p = f'spans/{n}.json'

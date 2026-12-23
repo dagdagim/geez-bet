@@ -1,8 +1,9 @@
-"""Grades the renders and writes the images the race uses.  python post.py <out folder> [horses]"""
+"""Grades the renders and writes the images the race uses.  python post.py <out folder> [horses|motor]
+Motor races share the horses' stadium and infield, so for them only the wall is made here."""
 import cv2, numpy as np, sys, os
 from PIL import Image
 out = sys.argv[1]+'/'
-P = 'h-' if 'horses' in sys.argv else ''  # each track has its own pictures
+P = 'h-' if 'horses' in sys.argv else 'm-' if 'motor' in sys.argv else ''  # each track has its own pictures
 def load(n): i = cv2.imread(f'render/{n}.png', -1).astype(np.float32)/255; return i[..., :3], i[..., 3:]
 def save(n, rgb, a=None, q=82):
     x = np.clip(rgb, 0, 1)[..., ::-1]; x = x if a is None else np.dstack([np.where(a > .003, x, 0), np.clip(a, 0, 1)])
@@ -12,6 +13,10 @@ def bloom(x, lo, sizes, blur=lambda v, s: cv2.GaussianBlur(v, (0, 0), s)):
     hot = np.clip((x-lo)/(1-lo), 0, 1)**1.5
     for s, k in sizes: x = 1-(1-x)*(1-np.clip(blur(hot, s)*k, 0, 1))
     return x
+def rails():
+    rgb, a = load(P+'rail'); save(P+'rail', rgb, a, 84)
+    p = np.dstack([rgb*a, a]); big = np.tile(p, (1, 3, 1)); big = cv2.GaussianBlur(big, (0, 0), sigmaX=24, sigmaY=.01)[:, p.shape[1]:2*p.shape[1]]; a2 = big[..., 3:]; save(P+'rail-moving', big[..., :3]/np.maximum(a2, .004), a2, 84)
+if P == 'm-': rails(); sys.exit()
 # far side of the stadium, with night sky, out-of-focus softness, lamp glow and evening haze
 rgb, a = load(P+'strip'); h, w = a.shape[:2]; t = np.linspace(0, 1, h)[:, None, None]
 sky = np.array([.125, .062, .040])*(1-t)+np.array([.30, .175, .135])*t
@@ -20,8 +25,7 @@ x = bloom(x, .72, ((5, .55), (22, .9), (70, 1.3)), wb); haze = np.array([.30, .2
 x = np.clip((x-.5)*1.06+.5-.015, 0, 1)
 save(P+'stadium', x[:, :], q=78)
 rgb, a = load(P+'infield'); p = cv2.GaussianBlur(np.dstack([rgb*a, a]), (0, 0), .9); a2 = p[..., 3:]; save(P+'infield', p[..., :3]/np.maximum(a2, .004), a2, 80)
-rgb, a = load(P+'rail'); save(P+'rail', rgb, a, 84)
-p = np.dstack([rgb*a, a]); k = 61; big = np.tile(p, (1, 3, 1)); big = cv2.GaussianBlur(big, (0, 0), sigmaX=24, sigmaY=.01)[:, p.shape[1]:2*p.shape[1]]; a2 = big[..., 3:]; save(P+'rail-moving', big[..., :3]/np.maximum(a2, .004), a2, 84)
+rails()
 for n in () if P else ('lure', 'post'): rgb, a = load(n); save(n, rgb, a, 84)
 # gates: the five positions share one picture size, stacked top to bottom
 cells = [np.dstack(load(f'{P}traps-{n:03d}')) for n in (0, 25, 50, 75, 100)]; print('traps cell', cells[0].shape)

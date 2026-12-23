@@ -1,9 +1,9 @@
 // Draws a race on a canvas from the images in public/race, as a trackside camera would see it.
 // The camera stands 1.63 m up and looks straight across the track. Anything `metres` away is drawn at
 // FOCAL / metres pixels to the metre, so near things are bigger and slide past faster than far ones.
-import { createGround, type Ground } from './race-ground';
+import { createGround, type Ground, type Surface } from './race-ground';
 import { METRE, PACE, distance, noise, orderAt, planRace, type RacePlan, type RunResult } from './race-plan';
-import { numbersTo, SPORTS, type Sport } from './sports';
+import { isMotor, numbersTo, SPORTS, type Sport } from './sports';
 
 export type RaceView = {
   /** Gives them a race to run. Until then they wait in the traps. */
@@ -15,9 +15,13 @@ export type RaceView = {
 
 /** How one sport looks. Distances are in units of 165 to a metre, unless it says metres. */
 type Look = {
-  /** The animals' pictures: this and the number. Each has one full gallop, taken from photographs of a real one. */
+  /**
+   * The runners' pictures: this and the number. An animal's has one full gallop, taken from photographs of a real one.
+   * A motorbike's or car's is one picture, whose wheels are turned as it goes.
+   */
   sheet: string;
-  shadow: string;
+  /** Null for motor races, whose shadow is drawn. */
+  shadow: string | null;
   frames: number;
   /** Frames in a row. */
   columns: number;
@@ -39,16 +43,28 @@ type Look = {
   near: [number, number];
   /** Once this far out, nothing of an animal is left in its trap. */
   clear: number;
-  turf: boolean;
+  surface: Surface;
+  /** Asphalt only: metres from the camera to the near side of the track. */
+  edge: number;
   hare: boolean;
+  /** Motor races: in picture pixels, the middle and radius of each wheel, which turns. */
+  wheels: { x: number; y: number; r: number }[];
+  /**
+   * Motor races: a picture the size of each runner's, opaque where the wheels show. Only that turns; whatever is in
+   * front of a wheel, such as a swingarm or a brake caliper, is drawn over it again.
+   */
+  mask: string | null;
   /** What the feet throw up. */
   dust: { soft: number; grain: string; size: number };
   /** How far ahead of the leader the camera may get on its way to the line, as a part of what it sees on that side. */
   early: number;
   /** The point of the opening picture to push in on, as parts of its width and height. */
   focus: [number, number];
-  /** Pictures that differ. The rail's are 4 m wide, from `railFoot` metres up. */
-  scenery: { start: string; stadium: string; infield: string; rail: string; railMoving: string; traps: string };
+  /**
+   * Pictures that differ. The rail's are 4 m wide, from `railFoot` metres up. Motor races have no opening picture and
+   * no traps: they wait on the line, under the start lights.
+   */
+  scenery: { start: string | null; stadium: string; infield: string; rail: string; railMoving: string; traps: string | null };
   railFoot: number;
 };
 const LOOKS: Record<Sport, Look> = {
@@ -57,7 +73,7 @@ const LOOKS: Record<Sport, Look> = {
     cell: { width: 740, height: 336, middle: 374, ground: 322, shadow: 40 },
     unit: 0.45, stride: 740, nose: 126,
     lane: (n) => 8.3 + (6 - n) * 0.9, pack: 10.5, rail: 14, camera: 1.63, near: [6.8, 9.6], clear: 520,
-    turf: false, hare: true, dust: { soft: 0.62, grain: '#8f7150', size: 1 }, early: 0.45, focus: [0.4, 0.66],
+    surface: 'sand', edge: 0, hare: true, wheels: [], mask: null, dust: { soft: 0.62, grain: '#8f7150', size: 1 }, early: 0.45, focus: [0.4, 0.66],
     scenery: {
       start: 'start', stadium: 'stadium', infield: 'infield', rail: 'rail', railMoving: 'rail-moving', traps: 'traps',
     },
@@ -68,11 +84,35 @@ const LOOKS: Record<Sport, Look> = {
     cell: { width: 690, height: 454, middle: 393, ground: 440, shadow: 40 },
     unit: 0.84, stride: 1032, nose: 234,
     lane: (n) => 14.2 + (8 - n) * 0.95, pack: 17.5, rail: 22, camera: 2.6, near: [11.5, 15.5], clear: 900,
-    turf: true, hare: false, dust: { soft: 0.1, grain: '#2f2c17', size: 1.6 }, early: 0.1, focus: [0.46, 0.5],
+    surface: 'turf', edge: 0, hare: false, wheels: [], mask: null, dust: { soft: 0.1, grain: '#2f2c17', size: 1.6 }, early: 0.1, focus: [0.46, 0.5],
     scenery: {
       start: 'h-start', stadium: 'h-stadium', infield: 'h-infield', rail: 'h-rail', railMoving: 'h-rail-moving', traps: 'h-traps',
     },
     railFoot: -0.03,
+  },
+  motorbikes: {
+    sheet: 'bike-', shadow: null, frames: 1, columns: 1,
+    // From art/render/bike.json: 0.00303 m to the picture pixel.
+    cell: { width: 900, height: 540, middle: 450, ground: 486.8, shadow: 0 },
+    unit: 0.4997, stride: 1, nose: 172,
+    lane: (n) => 11 + (6 - n) * 1.6, pack: 15, rail: 22.5, camera: 2.2, near: [10, 16], clear: 0,
+    surface: 'asphalt', edge: 9.2, hare: false,
+    wheels: [{ x: 217, y: 387.7, r: 104.3 }, { x: 689.7, y: 392.6, r: 99.3 }], mask: 'bike-mask',
+    dust: { soft: 0.34, grain: '#262626', size: 1.2 }, early: 0.2, focus: [0.5, 0.5],
+    scenery: { start: null, stadium: 'm-stadium', infield: 'h-infield', rail: 'm-rail', railMoving: 'm-rail-moving', traps: null },
+    railFoot: -0.09,
+  },
+  cars: {
+    sheet: 'car-', shadow: null, frames: 1, columns: 1,
+    // From art/render/car.json: 0.00382 m to the picture pixel.
+    cell: { width: 1400, height: 460, middle: 707.8, ground: 391.3, shadow: 0 },
+    unit: 0.6306, stride: 1, nose: 404,
+    lane: (n) => 12 + (6 - n) * 2.4, pack: 18, rail: 27.5, camera: 2.4, near: [11, 19], clear: 0,
+    surface: 'asphalt', edge: 9.8, hare: false,
+    wheels: [{ x: 319.9, y: 335.6, r: 95.9 }, { x: 1060.5, y: 335.6, r: 95.9 }], mask: 'car-mask',
+    dust: { soft: 0.4, grain: '#262626', size: 2 }, early: 0.2, focus: [0.5, 0.5],
+    scenery: { start: null, stadium: 'm-stadium', infield: 'h-infield', rail: 'm-rail', railMoving: 'm-rail-moving', traps: null },
+    railFoot: -0.09,
   },
 };
 const GRAINS = 26;
@@ -87,6 +127,7 @@ const HORIZON = 0.35;
 const FOCAL = 1452;
 const TRAP_FRONT = 25; // the gates stand just ahead of the waiting noses
 const TRAP_VIEW = TRAP_FRONT + 1.9 * METRE; // where the traps were photographed from
+const GRID_VIEW = -1.1 * METRE; // where the camera waits on a motor race's grid: the noses a little right of the middle, the lights beyond
 const CUT = -2.6; // seconds before the off when the picture changes from the traps to the trackside camera
 const GATES_OPEN = 0.14; // seconds
 const HARE_LEAD = 3 * METRE;
@@ -105,7 +146,10 @@ const smooth = (v: number, from: number, to: number) => {
 // ------------------------------------------------------------------ images
 
 /** The pictures for a race, except the animals. */
-const sceneryOf = (look: Look) => [...Object.values(look.scenery), 'sand', 'grass', 'post', look.shadow, ...(look.hare ? ['lure'] : [])];
+const sceneryOf = (look: Look) => [
+  ...Object.values(look.scenery), 'sand', 'grass', 'post', look.shadow, look.mask, ...(look.hare ? ['lure'] : []),
+  ...(look.surface === 'asphalt' ? ['asphalt'] : []),
+].filter((name): name is string => name !== null);
 
 // Kept unpacked between races. An ordinary image is only unpacked when it is first drawn, which would stop the
 // picture just as they come out.
@@ -132,10 +176,12 @@ function load(name: string) {
 // Setting up the ground takes a moment too, so one is made while there is time and kept for every race.
 let ground: Ground | null | undefined;
 
-function getGround() {
+/** `asphalt`: whether the track needs its picture. A ground made without it is made again once it is here. */
+function getGround(asphalt = false) {
   if (ground?.lost()) ground = undefined;
-  const sand = pictures.get('sand'), grass = pictures.get('grass');
-  if (ground === undefined && sand && grass) ground = createGround({ sand, grass });
+  const sand = pictures.get('sand'), grass = pictures.get('grass'), tarmac = pictures.get('asphalt');
+  if (ground && asphalt && tarmac && !ground.hasAsphalt) ground = undefined;
+  if (ground === undefined && sand && grass) ground = createGround({ sand, grass, asphalt: tarmac });
   return ground;
 }
 
@@ -151,7 +197,8 @@ export function preloadPictures(sport: Sport, field: number) {
     loading.delete(name);
   }
   for (const name of names) load(name).catch(() => {}); // asked for again at the race
-  Promise.all([load('sand'), load('grass')]).then(getGround, () => {});
+  const asphalt = look.surface === 'asphalt';
+  Promise.all(['sand', 'grass', ...(asphalt ? ['asphalt'] : [])].map(load)).then(() => getGround(asphalt), () => {});
 }
 
 // ------------------------------------------------------------------ view
@@ -193,13 +240,16 @@ export function createRaceView(
   let wantedUserZoom = 1;
   // Pictures the graphics card has not had yet.
   const unseen = wanted.filter((name) => name !== scenery.start);
+  const motor = isMotor(sport);
+  // The wheels of each runner, cut from its picture once it is here: sharp, and blurred for when they spin fast.
+  const wheels = new Map<number, Wheel[]>();
   const rehearsal = options.still ? [] : [...REHEARSAL];
 
   const redraw = () => {
     if (!frame && !gone) frame = requestAnimationFrame(render);
   };
   for (const name of wanted) load(name).then(redraw, () => {});
-  const dust = makeDust();
+  const dust = makeDust(motor ? '215,215,220' : '190,158,120'); // tyre smoke, or sand
 
   function render(now: number) {
     frame = 0;
@@ -218,7 +268,13 @@ export function createRaceView(
     userZoom += (wantedUserZoom - userZoom) * (1 - Math.exp(-dt * 8));
     const easing = Math.abs(wantedUserZoom - userZoom) > 0.002;
 
-    if (t < CUT || (!race && t > 4)) {
+    if (motor) {
+      // On the line under the lights, then racing: the same camera all along.
+      drawRace(w, h, ratio, Math.max(t, -12));
+      if (t < 0) warmUp(w, h, ratio);
+      if (t > -14 || easing || (race && t < race.last + AFTER)) redraw();
+      else if (Number.isFinite(t)) wakeAt(-14 - t);
+    } else if (t < CUT || (!race && t > 4)) {
       drawStart(w, h, ratio, t);
       warmUp(w, h, ratio);
       if (t > -10 || easing) redraw();
@@ -277,7 +333,7 @@ export function createRaceView(
 
   /** The traps before the race, with a slow push in as the off gets near. */
   function drawStart(w: number, h: number, ratio: number, t: number) {
-    const img = pictures.get(scenery.start);
+    const img = scenery.start ? pictures.get(scenery.start) : undefined;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = '#0d1526';
     ctx.fillRect(0, 0, w, h);
@@ -301,7 +357,8 @@ export function createRaceView(
     const lead = ahead[0], third = ahead[2], tail = ahead[ahead.length - 1];
     const view = w / scale;
 
-    const opening = 1 - smooth(t, 0.3, 2.1); // close on the gates, then pull back with them
+    // Close on the gates, then pull back with them. A motor race has no gates: the whole grid is in the picture.
+    const opening = motor ? 0 : 1 - smooth(t, 0.3, 2.1);
     const closing = smooth(t, seconds - 2.6, seconds - 0.4); // tighten for the line
     const middle = smooth(t, 3.6, 5.6) * (1 - smooth(t, 7.8, 9.6)); // a closer look at the leaders
     const wish = 1.1 + opening * 0.45 + middle * 0.35 + closing * 0.16;
@@ -317,7 +374,8 @@ export function createRaceView(
     const tight = clamp(zoom - 1, 0, 1);
     const follow = lerp(lead * 0.6 + tail * 0.4, lead * 0.8 + third * 0.2, tight) - 70 * bigger;
     const aim = Math.max(follow, lead + 60 * bigger - right * 0.92);
-    let camera = lerp(TRAP_VIEW, Math.max(aim, TRAP_VIEW), smooth(t, 0.2, 0.9));
+    const start = motor ? GRID_VIEW : TRAP_VIEW;
+    let camera = lerp(start, Math.max(aim, start), smooth(t, 0.2, 0.9));
     if (race && t > seconds - 3) {
       // Be at the line just before the winner, wait for the last one, then go after them.
       const ready = Math.min(lerp(camera, race.total, smooth(t, seconds - 1.6, seconds - 0.5)), lead + left * look.early, race.total);
@@ -355,7 +413,7 @@ export function createRaceView(
       anchorX: anchorX * ratio, anchorY: anchorY * ratio, horizon: horizon * ratio,
       focal: FOCAL * s * ratio, cameraHeight: look.camera * METRE, cameraX: camera, blur,
       finish: Number.isFinite(finish) ? finish : -1e6,
-      rail: RAIL, near: look.near, turf: look.turf,
+      rail: RAIL, near: look.near, surface: look.surface, edge: look.edge,
     });
     if (floorPicture) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -365,7 +423,7 @@ export function createRaceView(
       lens();
       ctx.fillStyle = '#2f4a26';
       ctx.fillRect(0, horizon, w, h);
-      ctx.fillStyle = look.turf ? '#3f6331' : '#8a6d4f';
+      ctx.fillStyle = { sand: '#8a6d4f', turf: '#3f6331', asphalt: '#3b3c40' }[look.surface];
       ctx.fillRect(0, floor(RAIL), w, h);
     }
     const strip = (name: string, metres: number, span: number, bottom: number, crop = 1, start = 0) => {
@@ -411,8 +469,9 @@ export function createRaceView(
     const hare = t < 0.7 ? (t + 0.55) * SPEED * 1.05 : Infinity;
     if (look.hare) thing('lure', Math.min(hare, lead + HARE_LEAD + (race ? Math.sin(t * 0.9) * 60 : 0)), RAIL - 0.14, 1.2, -0.18, 0);
 
-    // ---- starting traps
-    const gates = pictures.get(scenery.traps);
+    // ---- starting traps, or the start lights
+    if (motor) drawLights(X, floor, scale, t);
+    const gates = scenery.traps ? pictures.get(scenery.traps) : undefined;
     const shift = (TRAP_VIEW - camera) * scale(PACK);
     const trapsInView = shift > -w;
     if (trapsInView && gates) {
@@ -426,22 +485,31 @@ export function createRaceView(
     }
 
     // ---- the runners, far side first
-    if (race && t > GATES_OPEN) {
+    if (motor || (race && t > GATES_OPEN)) {
       for (const { trap, d } of field) {
         const metres = lane(trap);
         const k = scale(metres);
         const x = X(d - look.nose, metres);
-        if (x < -400 * k || x > w + 400 * k) continue;
+        const reach = look.cell.width * look.unit; // a car is longer than an animal
+        if (x < -reach * k || x > w + reach * k) continue;
         ctx.save();
         if (d < look.clear) {
           ctx.beginPath(); // hidden by the side of the box until out of it
           ctx.rect(X(TRAP_FRONT, metres - 0.43), 0, w * 2, h);
           ctx.clip();
         }
-        const plan = race.plans.get(trap)!;
-        const phase = mod((d / (look.stride * lerp(0.94, 1.06, noise(trap)))) * plan.cadence + plan.phase, 1);
-        drawRunner(trap, x, floor(metres), k * lerp(0.97, 1.04, noise(trap + 8)), Math.floor(phase * look.frames));
-        if (d > 60) drawDust(x, floor(metres), k, d, trap);
+        if (motor) {
+          const before = race ? distance(race, trap, t - 1 / 60) : 0;
+          drawVehicle(trap, x, floor(metres), k, d, (d - before) * 60, t);
+          // Smoke from the back tyre as it launches.
+          const tyre = x + (look.wheels[0].x - look.cell.middle) * look.unit * k;
+          if (d > 0 && d < 40 * METRE) drawDust(tyre, floor(metres), k, d, trap, 1 - d / (40 * METRE));
+        } else {
+          const plan = race!.plans.get(trap)!;
+          const phase = mod((d / (look.stride * lerp(0.94, 1.06, noise(trap)))) * plan.cadence + plan.phase, 1);
+          drawRunner(trap, x, floor(metres), k * lerp(0.97, 1.04, noise(trap + 8)), Math.floor(phase * look.frames));
+          if (d > 60) drawDust(x, floor(metres), k, d, trap);
+        }
         ctx.restore();
       }
     }
@@ -461,7 +529,7 @@ export function createRaceView(
   function drawRunner(trap: number, x: number, y: number, k: number, n: number) {
     const { cell, columns, unit } = look;
     const u = unit * k;
-    const shadow = pictures.get(look.shadow);
+    const shadow = look.shadow ? pictures.get(look.shadow) : undefined;
     const img = pictures.get(look.sheet + trap);
     if (shadow) {
       // One soft shadow straight below and a longer one away from the lights.
@@ -483,15 +551,102 @@ export function createRaceView(
     }
   }
 
-  /** Sand or turf thrown up behind the feet: soft clouds and a few hard grains. */
-  function drawDust(x: number, y: number, scale: number, run: number, seed: number) {
+  /**
+   * A motorbike or car: its shadow, the picture, then each wheel turned as far as it has rolled. `speed` is in units
+   * a second. A wheel turning faster than the eye can follow is drawn from its blurred copy.
+   */
+  function drawVehicle(trap: number, x: number, y: number, k: number, d: number, speed: number, t: number) {
+    const img = pictures.get(look.sheet + trap);
+    if (!img) return;
+    const { cell, unit } = look;
+    const u = unit * k;
+    // A little shake from the road and the engine, more at speed, and none while they wait.
+    const shake = (speed > 0 ? 0.6 + Math.min(speed / 9000, 1) : 0.15) * Math.sin(t * 61 + trap * 7) * Math.sin(t * 23 + trap) * k;
+    const left = x - cell.middle * u, top = y - cell.ground * u + shake;
+    const shadow = ctx.createRadialGradient(x, y, 0, x, y, cell.width * u * 0.5);
+    shadow.addColorStop(0, 'rgba(0,0,0,0.5)');
+    shadow.addColorStop(0.7, 'rgba(0,0,0,0.28)');
+    shadow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, 0.09);
+    ctx.translate(-x, -y);
+    ctx.fillStyle = shadow;
+    ctx.fillRect(x - cell.width * u * 0.5, y - cell.width * u * 0.5, cell.width * u, cell.width * u);
+    ctx.restore();
+    ctx.drawImage(img, left, top, cell.width * u, cell.height * u);
+    const mask = look.mask ? pictures.get(look.mask) : undefined;
+    if (!mask) return; // the wheels stand still until it is here
+    let cut = wheels.get(trap);
+    if (!cut) wheels.set(trap, (cut = cutWheels(img, mask, look.wheels)));
+    look.wheels.forEach((wheel, i) => {
+      const r = wheel.r * u;
+      const turn = d / (wheel.r * unit); // radians rolled
+      const spin = speed / (wheel.r * unit) / 60; // radians in one picture
+      ctx.save();
+      ctx.translate(left + wheel.x * u, top + wheel.y * u);
+      ctx.rotate(turn);
+      const blurred = clamp((spin - 0.12) / 0.25, 0, 1);
+      if (blurred < 1) ctx.drawImage(cut[i].sharp, -r, -r, r * 2, r * 2);
+      if (blurred > 0) {
+        ctx.globalAlpha = blurred;
+        ctx.drawImage(cut[i].blurred, -r, -r, r * 2, r * 2);
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+      ctx.drawImage(cut[i].front, left + (wheel.x - wheel.r) * u, top + (wheel.y - wheel.r) * u, r * 2, r * 2);
+    });
+  }
+
+  /**
+   * Five red lights in a box by the wall, just past the line. They come on one a second and all go out for the
+   * start, as at a real circuit.
+   */
+  function drawLights(X: (d: number, metres: number) => number, floor: (metres: number) => number, scale: (metres: number) => number, t: number) {
+    const metres = RAIL - 0.6;
+    const m = scale(metres) * METRE; // pixels to the metre
+    const x = X(TRAP_FRONT + 3 * METRE, metres);
+    const ground = floor(metres);
+    // Low on a post by the wall, where a trackside camera this close still sees them.
+    const width = 2 * m, height = 0.5 * m, top = ground - 2.05 * m;
+    ctx.fillStyle = '#22252b';
+    ctx.fillRect(x - 0.08 * m, top + height, 0.16 * m, ground - top - height); // the post
+    ctx.fillStyle = '#0c0d10';
+    ctx.fillRect(x - width / 2, top, width, height);
+    ctx.strokeStyle = '#3a3e46';
+    ctx.lineWidth = Math.max(1, 0.03 * m);
+    ctx.strokeRect(x - width / 2, top, width, height);
+    const lit = t < 0 ? clamp(Math.floor(t + 6), 0, 5) : 0;
+    for (let i = 0; i < 5; i++) {
+      const cx = x - width / 2 + (i + 0.5) * (width / 5), cy = top + height / 2, r = 0.16 * m;
+      const on = i < lit;
+      if (on) {
+        const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 3.2);
+        glow.addColorStop(0, 'rgba(255,40,30,0.55)');
+        glow.addColorStop(1, 'rgba(255,40,30,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(cx - r * 3.2, cy - r * 3.2, r * 6.4, r * 6.4);
+      }
+      const lamp = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, 0, cx, cy, r);
+      lamp.addColorStop(0, on ? '#ffd2c8' : '#3a1414');
+      lamp.addColorStop(0.45, on ? '#ff2a1c' : '#280c0c');
+      lamp.addColorStop(1, on ? '#a00800' : '#140606');
+      ctx.fillStyle = lamp;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** Sand or turf thrown up behind the feet, or smoke from the tyres at the start: soft clouds and a few hard grains. */
+  function drawDust(x: number, y: number, scale: number, run: number, seed: number, strength = 1) {
     const k = scale * look.dust.size;
     const beat = run / 420;
     for (let i = 0; i < 9; i++) {
       const age = mod(beat + i / 9, 1);
       const id = Math.floor(beat + i / 9) * 9 + i + seed * 53;
       const size = (16 + age * 70) * (0.6 + noise(id + 3) * 0.7) * k;
-      ctx.globalAlpha = look.dust.soft * (1 - age) ** 1.4;
+      ctx.globalAlpha = look.dust.soft * strength * (1 - age) ** 1.4;
       ctx.drawImage(
         dust,
         x - (50 + age * 250 + noise(id) * 40) * k - size / 2,
@@ -505,7 +660,7 @@ export function createRaceView(
       const age = mod(kick + i / GRAINS, 1);
       const id = Math.floor(kick + i / GRAINS) * GRAINS + i + seed * 71;
       const size = (1.1 + noise(id) * 1.9) * k;
-      ctx.globalAlpha = 0.85 * (1 - age);
+      ctx.globalAlpha = 0.85 * strength * (1 - age);
       const rise = age * (1 - age) * 4 * (12 + noise(id + 5) * 46);
       ctx.fillRect(x - (64 + age * (90 + noise(id + 9) * 170)) * k, y - rise * k, size * 1.8, size);
     }
@@ -544,7 +699,46 @@ export function createRaceView(
   };
 }
 
-function makeDust() {
+/** What turns, sharp and blurred, and what stands in front of it. */
+type Wheel = { sharp: HTMLCanvasElement; blurred: HTMLCanvasElement; front: HTMLCanvasElement };
+
+/** Cuts each wheel out of a runner's picture as a disc, and makes a copy blurred round its middle, as a fast wheel looks. */
+function cutWheels(img: ImageBitmap, mask: ImageBitmap, wheels: Look['wheels']): Wheel[] {
+  return wheels.map(({ x, y, r }) => {
+    const size = Math.ceil(r * 2);
+    const disc = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      return canvas;
+    };
+    const sharp = disc();
+    const c = sharp.getContext('2d')!;
+    c.beginPath();
+    c.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+    c.clip();
+    c.drawImage(img, x - r, y - r, size, size, 0, 0, size, size);
+    const front = disc();
+    const f = front.getContext('2d')!;
+    f.drawImage(sharp, 0, 0);
+    f.globalCompositeOperation = 'destination-out';
+    f.drawImage(mask, x - r, y - r, size, size, 0, 0, size, size);
+    c.globalCompositeOperation = 'destination-in';
+    c.drawImage(mask, x - r, y - r, size, size, 0, 0, size, size);
+    const blurred = disc();
+    const b = blurred.getContext('2d')!;
+    const copies = 18;
+    for (let i = 0; i < copies; i++) {
+      b.globalAlpha = 1 / (i + 1); // each copy counts the same in the end
+      b.setTransform(1, 0, 0, 1, size / 2, size / 2);
+      b.rotate((i / copies) * 0.7);
+      b.drawImage(sharp, -size / 2, -size / 2);
+    }
+    return { sharp, blurred, front };
+  });
+}
+
+/** `rgb`: the colour of the cloud, as three numbers. */
+function makeDust(rgb: string) {
   const puff = document.createElement('canvas');
   puff.width = puff.height = 96;
   const c = puff.getContext('2d')!;
@@ -552,8 +746,8 @@ function makeDust() {
     const r = 10 + noise(i) * 22;
     const x = 48 + (noise(i + 40) - 0.5) * 46, y = 48 + (noise(i + 80) - 0.5) * 40;
     const g = c.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(190,158,120,0.2)');
-    g.addColorStop(1, 'rgba(190,158,120,0)');
+    g.addColorStop(0, `rgba(${rgb},0.2)`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
     c.fillStyle = g;
     c.fillRect(0, 0, 96, 96);
   }

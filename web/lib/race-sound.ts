@@ -1,13 +1,15 @@
-// Plays the race: crowd, gates, feet and commentator, with the hare for dogs and the bell for horses. Everything is timed from one race clock,
+// Plays the race: crowd, gates, feet and commentator, with the hare for dogs and the bell for horses, or the engines of a motor race. Everything is timed from one race clock,
 // so it can be started, silenced or joined at any moment and still match the picture.
 import dogClips from './commentary-clips.json';
 import horseClips from './commentary-horses.json';
+import carClips from './commentary-cars.json';
+import bikeClips from './commentary-motorbikes.json';
 import type { Clips, Line } from './commentary';
 import { audioContext, load, unload, watchSound } from './sound';
-import type { Sport } from './sports';
+import { isMotor, type Sport } from './sports';
 
 /** What has been recorded of the commentator. */
-export const CLIPS: Record<Sport, Clips> = { dogs: dogClips, horses: horseClips };
+export const CLIPS: Record<Sport, Clips> = { dogs: dogClips, horses: horseClips, motorbikes: bikeClips, cars: carClips };
 
 export type RaceSound = {
   /** Sets the lines to speak and when the first and last dogs finish. */
@@ -20,9 +22,14 @@ const VOICES = '/race/voice/';
 const fileOf = (name: string) => `${VOICES}${name.toLowerCase().replaceAll(' ', '-')}.mp3`;
 const effect = (name: string) => `/race/sound/${name}.mp3`;
 const [CROWD, ROAR, GATE, HARE, BELL] = ['crowd', 'roar', 'gate', 'hare', 'bell'].map(effect);
-const FEET: Record<Sport, string> = { dogs: effect('paws'), horses: effect('hooves') };
+/** Paws and hooves loop. The engines are one recording of the whole start, from six seconds before the lights go out. */
+const FEET: Record<Sport, string> = {
+  dogs: effect('paws'), horses: effect('hooves'), motorbikes: effect('engines-motorbikes'), cars: effect('engines-cars'),
+};
+const ENGINES_FROM = -6;
 const EFFECTS: Record<Sport, string[]> = {
   dogs: [CROWD, ROAR, GATE, FEET.dogs, HARE], horses: [CROWD, ROAR, GATE, FEET.horses, BELL],
+  motorbikes: [CROWD, ROAR, FEET.motorbikes], cars: [CROWD, ROAR, FEET.cars],
 };
 /** Loops carry this much spare sound at each end, so that they join without a click. */
 const MARGIN = 0.25;
@@ -31,7 +38,9 @@ const FADE = 0.12;
 const HARE_PASSES = 2.9 + 0.55;
 
 /** Lines that name nobody. */
-const ANYONE: Record<Sport, string> = { dogs: `${VOICES}any.mp3`, horses: `${VOICES}any-horses.mp3` };
+const ANYONE: Record<Sport, string> = {
+  dogs: `${VOICES}any.mp3`, horses: `${VOICES}any-horses.mp3`, motorbikes: `${VOICES}any-motorbikes.mp3`, cars: `${VOICES}any-cars.mp3`,
+};
 
 const voicesOf = (sport: Sport, names: string[]) => [ANYONE[sport], ...names.map(fileOf)];
 
@@ -152,9 +161,11 @@ export function createRaceSound(options: {
       if (sport === 'dogs') once(HARE, -HARE_PASSES, 0.55);
     };
     const quiet = options.ambient ? 0.34 : 0;
+    const motor = isMotor(sport);
     if (!race) {
       if (options.ambient) loop(CROWD, [[-5, quiet], [-1, 0.55]]);
       before();
+      if (motor) once(FEET[sport], ENGINES_FROM, 0.8);
       return;
     }
     const { lines, finish, last } = race;
@@ -165,9 +176,10 @@ export function createRaceSound(options: {
       [-0.4, 0], [0.5, 0.34], [2.5, 0.16], [finish * 0.55, 0.2], [finish - 3, 0.42], [finish, 0.85], [finish + 1.2, 0.8],
       [last + 3.5, 0.2], [last + 6, 0],
     ]);
-    loop(FEET[sport], [[0.1, 0], [0.5, 0.55], [finish, 0.6], [last + 0.5, 0]]);
+    if (motor) once(FEET[sport], ENGINES_FROM, 0.8);
+    else loop(FEET[sport], [[0.1, 0], [0.5, 0.55], [finish, 0.6], [last + 0.5, 0]]);
     before();
-    once(GATE, -0.05, 1);
+    if (!motor) once(GATE, -0.05, 1);
     if (sport === 'horses') once(BELL, -0.02, 0.5);
     for (const line of lines) {
       const clips = CLIPS[sport];

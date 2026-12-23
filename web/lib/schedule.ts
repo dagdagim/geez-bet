@@ -2,19 +2,17 @@
 //
 // Each row of `programmes` holds the rules from one race onwards. Changing the rules adds a row that takes
 // over after the race now running, so a race never changes once players have seen it, and old races can
-// always be worked out again. Dogs and horses each have their own rows, told apart by the race's number.
+// always be worked out again. Each sport has its own rows, told apart by the race's number.
 import type { Queries } from './db.ts';
 import { DEFAULT_RULES, raceLength, scheduleFrom, type Rules, type Schedule } from './racing.ts';
-import { FIRST_HORSE_RACE, sportOf, type Sport } from './sports.ts';
+import { idsOf, sportOf, type Sport } from './sports.ts';
 
 type Programme = { firstId: number; startsAt: number; betting: number; results: number; paused: boolean; card: string };
 
-/** Those of one sport, or of both, newest first. There is one for each time the rules were changed. */
+/** Those of one sport, or of all, newest first. There is one for each time the rules were changed. */
 async function programmes(db: Queries, sport?: Sport): Promise<Programme[]> {
-  const rows = await db.all(
-    'SELECT * FROM programmes WHERE $1::boolean IS NULL OR (first_id >= $2) = $1 ORDER BY first_id DESC',
-    sport ? sport === 'horses' : null, FIRST_HORSE_RACE,
-  );
+  const [from, to] = sport ? idsOf(sport) : [0, Number.MAX_SAFE_INTEGER];
+  const rows = await db.all('SELECT * FROM programmes WHERE first_id BETWEEN $1 AND $2 ORDER BY first_id DESC', from, to);
   return rows.map((row) => ({
     firstId: Number(row.first_id),
     startsAt: Number(row.starts_at),

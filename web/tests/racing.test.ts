@@ -4,7 +4,7 @@ import {
   createRace, DEFAULT_RULES, placeChances, sha256, showChances,
 } from '../lib/racing.ts';
 import { isWinner, mostPaid, oddsFor, payout } from '../lib/payout.ts';
-import { FIRST_HORSE_RACE, firstThrees, raceName, sportOf, threeAt, type Selection } from '../lib/sports.ts';
+import { FIRST_HORSE_RACE, firstThrees, raceName, SPORTS, sportOf, threeAt, type Selection, type Sport } from '../lib/sports.ts';
 
 const horseRaces = Array.from({ length: 8000 }, (_, i) => createRace(FIRST_HORSE_RACE + i, 'test-secret'));
 const races = Array.from({ length: 20_000 }, (_, i) => createRace(i, 'test-secret'));
@@ -85,9 +85,10 @@ test('every horse race has six different horses and a full finishing order', () 
   assert.ok(races[0].trifecta === undefined && races[0].runners[0].show === undefined);
 });
 
-test('no bet on a horse favours the player, and horses do as well as their odds say', () => {
+const motorRaces = (sport: Sport) => Array.from({ length: 8000 }, (_, i) => createRace(SPORTS[sport].firstId + i, 'test-secret'));
+for (const [sport, races] of [['horses', horseRaces], ['motorbikes', motorRaces('motorbikes')], ['cars', motorRaces('cars')]] as const) test(`no bet in ${SPORTS[sport].race.toLowerCase()}s favours the player, and runners do as well as their odds say`, () => {
   const sums = { show: [0, 0], trifecta: [0, 0] };
-  for (const race of horseRaces) {
+  for (const race of races) {
     const win = race.runners.map((r) => r.chance);
     const [place, show] = [placeChances(win), showChances(win)];
     assert.ok(Math.abs(show.reduce((a, b) => a + b) - 3) < 1e-9);
@@ -107,7 +108,7 @@ test('no bet on a horse favours the player, and horses do as well as their odds 
     sums.trifecta[1] += Number(isWinner({ type: 'TRIFECTA', first: a.n, second: b.n, third: c.n }, race.result.order));
   }
   for (const [type, [expected, actual]] of Object.entries(sums)) {
-    assert.ok(Math.abs(expected - actual) / horseRaces.length < 0.015, `${type} ${expected} vs ${actual}`);
+    assert.ok(Math.abs(expected - actual) / races.length < 0.015, `${sport} ${type} ${expected} vs ${actual}`);
   }
 });
 

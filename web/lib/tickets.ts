@@ -73,7 +73,8 @@ export async function sellTicket(
 ) {
   countLines(lines);
   const code = await db.transaction(async (db) => {
-    if (sportOf(raceId) === 'horses') await mustBeAllowed(db, userId, 'horses');
+    const sport = sportOf(raceId);
+    if (sport !== 'dogs') await mustBeAllowed(db, userId, sport);
     const { race, bets } = await checkBets(db, raceId, lines, now);
     await keepRace(db, race);
     const ticket = await makeTicket(db, userId, 'race_id', raceId, bets, now);

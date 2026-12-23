@@ -30,6 +30,8 @@ export default async function AdminPage() {
       </dl>
       <RaceControl sport="dogs" />
       <RaceControl sport="horses" />
+      <RaceControl sport="motorbikes" />
+      <RaceControl sport="cars" />
       <section className="panel">
         <h2>Last 14 days</h2>
         {days.length === 0 ? (

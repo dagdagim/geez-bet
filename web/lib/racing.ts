@@ -2,6 +2,8 @@
 import { createHash, createHmac } from 'node:crypto';
 import { DOG_NAMES } from './dogs.ts';
 import { HORSE_NAMES } from './horses.ts';
+import { DRIVER_NAMES } from './drivers.ts';
+import { RIDER_NAMES } from './riders.ts';
 import { firstThrees, SPORTS, sportOf, type Condition, type Sport } from './sports.ts';
 
 // ------------------------------------------------------------------ rules
@@ -14,7 +16,7 @@ export type Rules = {
   results: number;
   /** For every kind of bet, though not every sport has them all. */
   margins: Margins;
-  /** The dogs or horses that races are drawn from. */
+  /** The dogs, horses, riders or drivers that races are drawn from. */
   animals: Animal[];
   /** How many of them run in each race. */
   field: number;
@@ -60,6 +62,16 @@ export const DEFAULT_RULES: Record<Sport, Rules> = {
     animals: HORSE_NAMES.map((name) => newAnimal('horses', name)),
     field: SPORTS.horses.field,
   },
+  motorbikes: {
+    betting: 80_000, results: 12_500, margins: { ...MARGINS, win: 12, place: 8, show: 8 },
+    animals: RIDER_NAMES.map((name) => newAnimal('motorbikes', name)),
+    field: SPORTS.motorbikes.field,
+  },
+  cars: {
+    betting: 80_000, results: 12_500, margins: { ...MARGINS, win: 12, place: 8, show: 8 },
+    animals: DRIVER_NAMES.map((name) => newAnimal('cars', name)),
+    field: SPORTS.cars.field,
+  },
 };
 
 // ------------------------------------------------------------------ schedule
@@ -94,7 +106,7 @@ export type Runner = {
   chance: number;
   win: number;
   place: number;
-  /** Horses only. */
+  /** Races with a show bet only. */
   show?: number;
   /** Dogs only: weight on the day in tenths of a kilo, and birthday. Races kept from before they were shown have none. */
   weight?: number;
@@ -115,7 +127,7 @@ export type Race = {
   runners: Runner[];
   quinella: PairPrice[];
   exacta: PairPrice[];
-  /** Horses only: the odds for every first three, in the order of firstThrees. */
+  /** Races with a trifecta only: the odds for every first three, in the order of firstThrees. */
   trifecta?: number[];
   seed: string;
   /** SHA-256 of the seed. Shown before the race; the seed is shown once it starts. */
@@ -143,7 +155,7 @@ function rate(sport: Sport, field: number, a: Attributes, trap: number, form: nu
   const staminaWeight = { NORMAL: 0.25, FAST: 0.2, WET: 0.3, HEAVY: 0.35 }[condition];
   const base =
     a.speed * speedWeight + a.acceleration * 0.25 + a.stamina * staminaWeight + a.consistency * 0.15;
-  const rail = sport === 'horses' ? 0 : trap === 1 ? 1.5 : trap === 2 ? 0.8 : 0; // the inside helps dogs
+  const rail = sport !== 'dogs' ? 0 : trap === 1 ? 1.5 : trap === 2 ? 0.8 : 0; // the inside helps dogs
   const middle = (field + 1) / 2;
   const average = form.reduce((sum, f) => sum + f, 0) / form.length;
   return base * (1 - Math.abs(trap - a.trapPreference) * 0.015) + rail + Math.max(-2, (middle - average) * 0.8);
@@ -231,7 +243,7 @@ export function createRace(raceId: number, secret: string, rules: Rules = DEFAUL
   const win = winChances(entries.map((e) => rate(sport, field, e.animal, e.trap, e.form, condition)));
   const place = placeChances(win);
   const { margins } = rules;
-  const show = sport === 'horses' ? showChances(win) : null;
+  const show = SPORTS[sport].bets.includes('SHOW') ? showChances(win) : null;
   // Its own numbers, so the rest of the card is the same as before weights were shown.
   const scales = randomFrom(createHmac('sha256', secret).update(`weights:${raceId}`).digest('hex'));
   const body = (name: string) => {
@@ -258,18 +270,16 @@ export function createRace(raceId: number, secret: string, rules: Rules = DEFAUL
 
   const random = randomFrom(seed);
   const order = drawOrder(win, random);
-  const base = sport === 'horses'
-    ? { FAST: 69.6, NORMAL: 70.4, WET: 72.1, HEAVY: 74.3 }[condition]
-    : { FAST: 28.1, NORMAL: 28.4, WET: 28.85, HEAVY: 29.3 }[condition];
-  let time = base + (random() - 0.5) * 0.4;
+  const [least, spread] = SPORTS[sport].gaps;
+  let time = SPORTS[sport].time[condition] + (random() - 0.5) * 0.4;
   const times = order.map((_, i) => {
-    if (i > 0) time += sport === 'horses' ? 0.03 + random() * 0.3 : 0.02 + random() * 0.16;
+    if (i > 0) time += least + random() * spread;
     return Math.round(time * 100) / 100;
   });
 
   return {
     id: raceId, condition, runners, quinella: quinellaPrices(win, margins.quinella), exacta,
-    ...(sport === 'horses' && {
+    ...(SPORTS[sport].bets.includes('TRIFECTA') && {
       trifecta: firstThrees(field).map(([i, j, k]) => price(trifectaChance(win, i - 1, j - 1, k - 1), margins.trifecta, 50, 50_000)),
     }),
     seed, hash: sha256(seed),

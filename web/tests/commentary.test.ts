@@ -2,17 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import dogClips from '../lib/commentary-clips.json' with { type: 'json' };
 import horseClips from '../lib/commentary-horses.json' with { type: 'json' };
+import carClips from '../lib/commentary-cars.json' with { type: 'json' };
+import bikeClips from '../lib/commentary-motorbikes.json' with { type: 'json' };
 import { callRace, voiceOf, type Clips } from '../lib/commentary.ts';
 import { DOG_NAMES } from '../lib/dogs.ts';
+import { DRIVER_NAMES } from '../lib/drivers.ts';
 import { HORSE_NAMES } from '../lib/horses.ts';
+import { RIDER_NAMES } from '../lib/riders.ts';
 import { distance, orderAt, planRace, START_DELAY } from '../lib/race-plan.ts';
 import { createRace, DEFAULT_RULES, scheduleFrom } from '../lib/racing.ts';
-import { ALL_SPORTS, FIRST_HORSE_RACE, SPORTS, type Sport } from '../lib/sports.ts';
+import { ALL_SPORTS, SPORTS, type Sport } from '../lib/sports.ts';
 
-const CLIPS: Record<Sport, Clips> = { dogs: dogClips, horses: horseClips };
+const CLIPS: Record<Sport, Clips> = { dogs: dogClips, horses: horseClips, motorbikes: bikeClips, cars: carClips };
 const calls = ALL_SPORTS.flatMap((sport) => Array.from({ length: 3000 }, (_, i) => {
   const clips = CLIPS[sport];
-  const { result, runners } = createRace(i + (sport === 'horses' ? FIRST_HORSE_RACE : 0), 'call-secret');
+  const { result, runners } = createRace(i + SPORTS[sport].firstId, 'call-secret');
   const race = planRace(sport, result, SPORTS[sport].seconds);
   // Every other race has only runners whose names are not recorded, as when an admin adds them.
   const voices = runners.map((r) => voiceOf(sport, i % 2 ? r : { ...r, name: `New ${r.trap}` }, clips));
@@ -36,6 +40,8 @@ test('every runner has every recorded line', () => {
   const voices = {
     dogs: [...DOG_NAMES, ...numbers.slice(0, 6).map((n) => `Trap ${n}`)],
     horses: [...HORSE_NAMES, ...numbers.map((n) => `Number ${n}`)],
+    motorbikes: [...RIDER_NAMES, ...numbers.map((n) => `Number ${n}`)],
+    cars: [...DRIVER_NAMES, ...numbers.map((n) => `Number ${n}`)],
   };
   for (const sport of ALL_SPORTS) {
     const { names, words, any } = CLIPS[sport];

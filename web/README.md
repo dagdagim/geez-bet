@@ -1,7 +1,7 @@
 # GreyHouse
 
-Greyhound races, horse races, Keno and a Spin wheel for betting places. A dog race runs every 4½ minutes, with 4 minutes of betting, and a horse race every 2
-minutes, unless an admin changes the timing, and there is a Keno draw and a spin every 3 minutes. The races are made up by the site:
+Greyhound races, horse races, motorbike and car races, Keno and a Spin wheel for betting places. A dog race runs every 4½ minutes, with 4 minutes of
+betting, and a horse, motorbike or car race about every 2 minutes, unless an admin changes the timing, and there is a Keno draw and a spin every 3 minutes. The races are made up by the site:
 nobody bets on a real race.
 
 - **Admin** (`/admin`) controls everything: races, timing, odds, dogs, accounts, balances, bets, settings, and a log of
@@ -11,12 +11,14 @@ nobody bets on a real race.
   and the player hands over the cash.
 - **Anyone else** who opens the site gets the odds and the races, for a TV on the wall.
 
-Dog races are at `/`, horse races at `/horses`, Keno at `/keno` and Spin at `/spin`. Small cards at the bottom of each game lead to the
+Dog races are at `/`, horse races at `/horses`, motorbike races at `/motorbikes`, car races at `/cars`, Keno at `/keno` and
+Spin at `/spin`. Small cards at the bottom of each game lead to the
 others.
 
 The bets on a race are the usual ones at a real track. Six dogs run in a dog race, and six horses in a horse race (races before the change had eight).
+Six riders race superbikes in a motorbike race, and six drivers race GT cars in a car race, from a standing start under five red lights.
 
-| Bet | Runners | Wins when | Dogs | Horses |
+| Bet | Runners | Wins when | Dogs | Horses, motorbikes, cars |
 | --- | --- | --- | --- | --- |
 | Win | 1 | It finishes first. | Yes | Yes |
 | Place | 1 | It finishes first or second. | Yes | Yes |
@@ -37,8 +39,8 @@ stake; red or black, odd or even pay 2 times, and a dozen (1 to 12, 13 to 24, 25
 but a bet on zero. Betting is open for 2½ minutes, then the ball is spun. On the admin Spin page an admin sets the
 largest stake, switches betting off, and can make a spin void.
 
-**Asking for a game**: every place can sell dog races. Horse races, Keno and Spin each need the admin's approval. A place asks
-on that game's page, for one or both, and the admin approves or refuses on the admin Requests page, on the place's
+**Asking for a game**: every place can sell dog races. Horse, motorbike and car races, Keno and Spin each need the admin's
+approval. A place asks on that game's page, and the admin approves or refuses on the admin Requests page, on the place's
 account page, or in the Telegram group. An admin can stop a game for a place later; tickets it has sold are still paid.
 
 When betting closes the race or draw fills the screen, and then it is back to the odds.
@@ -145,13 +147,13 @@ Vercel's free plan is for personal, non-commercial sites only.
 ## Where things are
 
 - `lib/db.ts`: the PostgreSQL connection and its tables
-- `lib/sports.ts`: what differs between dog and horse races
+- `lib/sports.ts`: what differs between dog, horse, motorbike and car races
 - `lib/racing.ts`, `lib/payout.ts`: odds, draw and bet rules
 - `lib/schedule.ts`: which race is on, and the rules it runs by
 - `lib/keno-rules.ts`, `lib/keno.ts`: when Keno draws are, what they pay, and their numbers
 - `lib/spin-rules.ts`, `lib/spin.ts`: when spins are, what they pay, and their numbers
 - `lib/spin-view.ts`, `lib/spin-sound.ts`: the wheel and ball, and their sound
-- `lib/games.ts`, `lib/game-access.ts`: which places may sell horse races, Keno and Spin
+- `lib/games.ts`, `lib/game-access.ts`: which places may sell horse, motorbike and car races, Keno and Spin
 - `lib/betting.ts`: checking bets, payouts and refunds
 - `lib/house.ts`: stake limits and the other settings
 - `lib/read-barcode.ts`: reading a barcode with a phone's camera, using [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
@@ -161,11 +163,11 @@ Vercel's free plan is for personal, non-commercial sites only.
 - `lib/telegram.ts`, `app/telegram`: payments and requests in a Telegram group
 - `lib/sign-up.ts`, `lib/sms.ts`: joining with a code sent by SMS
 - `lib/admin.ts`: everything the admin pages read and change
-- `lib/dogs.ts`, `lib/horses.ts`: the dogs and horses a new database starts with
+- `lib/dogs.ts`, `lib/horses.ts`, `lib/riders.ts`, `lib/drivers.ts`: the dogs, horses, riders and drivers a new database starts with
 - `lib/race-plan.ts`: where each runner is at every moment
 - `lib/race-view.ts`, `lib/race-ground.ts`: draw the race, camera and zoom, from the images in `public/race`
 - `lib/commentary.ts`: what the commentator says and when
-- `lib/race-sound.ts`: crowd, hare or bell, gates, feet and commentator
+- `lib/race-sound.ts`: crowd, hare or bell, gates, feet or engines, and commentator
 - `lib/keno-sound.ts`: the voice that calls the Keno numbers
 - `lib/sound.ts`: what both of those share
 - `art/`: the scripts that made the pictures and recordings
@@ -174,7 +176,8 @@ Vercel's free plan is for personal, non-commercial sites only.
 
 Add and rename dogs and horses on the admin Dogs and Horses pages. The commentator has recorded lines for the 36 names in `lib/dogs.ts`, and
 calls any other dog by its trap: "Trap Four hits the front!" Horses work the same way, with the 40 names in
-`lib/horses.ts` and "Number Four" for others. To record another name, add it to that file and run this.
+`lib/horses.ts` and "Number Four" for others, and so do riders and drivers, with the names in `lib/riders.ts` and
+`lib/drivers.ts`. To record another name, add it to that file and run this.
 In Python 3.10 to 3.13:
 
 ```
@@ -184,6 +187,8 @@ pip install kokoro-onnx soundfile imageio-ffmpeg
 cd art
 python voice.py dogs ../lib/dogs.ts ../public/race/voice ../lib/commentary-clips.json
 python voice.py horses ../lib/horses.ts ../public/race/voice ../lib/commentary-horses.json
+python voice.py motorbikes ../lib/riders.ts ../public/race/voice ../lib/commentary-motorbikes.json
+python voice.py cars ../lib/drivers.ts ../public/race/voice ../lib/commentary-cars.json
 python keno_voice.py ../public/keno/numbers.mp3 ../lib/keno-clips.json   # the Keno numbers in English
 python keno_voice_am.py ../public/keno/numbers-am.mp3 ../lib/keno-clips-am.json   # and in Amharic
 ```
@@ -208,6 +213,11 @@ python keno_voice_am.py ../public/keno/numbers-am.mp3 ../lib/keno-clips-am.json 
   detail with Stable Diffusion 1.5 ([Realistic Vision 5.1](https://huggingface.co/SG161222/Realistic_Vision_V5.1_noVAE),
   CreativeML OpenRAIL-M), held to its shape by ControlNet tile; see the top of `horse_real.py`.
 - The hooves and the starting bell were made for this site.
+- The motorbikes, cars and riders were modelled and rendered for this site in Blender, then given photo detail with
+  Stable Diffusion 1.5 (Realistic Vision 5.1, as above) held to their shape by ControlNet tile. In `art/`, run
+  `vehicles.py car` and `vehicles.py bike`, then `vehicles_real.py car <models> <out>` and `vehicles_real.py bike <models> <out>`.
+  The numbers are copied back from the render, so they stay exact. `engines.py <out>` makes the engine sounds from tones
+  and noise; `asphalt` is from Poly Haven (CC0). The circuit wall is `scene.py wall motor` and `post.py <out> motor`.
 - The stadium, traps, starting gate, rail and winning post were modelled and rendered for this site in Blender. `sand`, `grass` and
   the concrete and metal surfaces are from [Poly Haven](https://polyhaven.com) (CC0).
 - The Spin wheel was modelled and rendered for this site in Blender: in `art/`, run `wheel.py both`. It renders

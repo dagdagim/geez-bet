@@ -12,7 +12,7 @@ const RATINGS = [
 const BLANK: Animal = { name: '', active: true, speed: 83, acceleration: 83, stamina: 83, consistency: 77, trapPreference: 3 };
 
 function AnimalForm({ sport, animal, field }: { sport: Sport; animal: Animal; field: number }) {
-  const { one, number } = SPORTS[sport];
+  const { entrant: one, number } = SPORTS[sport];
   const isNew = animal === BLANK;
   const at = isNew ? 'new' : animal.name.replaceAll(' ', '-');
   return (
@@ -30,7 +30,7 @@ function AnimalForm({ sport, animal, field }: { sport: Sport; animal: Animal; fi
         </div>
       ))}
       <div>
-        <label htmlFor={`${at}-trap`}>Favourite {number === 'Trap' ? 'trap' : 'gate'}</label>
+        <label htmlFor={`${at}-trap`}>Favourite {number === 'Trap' ? 'trap' : sport === 'horses' ? 'gate' : 'grid place'}</label>
         <input
           id={`${at}-trap`} name="trapPreference" type="number" min={1} max={field} required
           defaultValue={Math.min(animal.trapPreference, field)}
@@ -41,10 +41,11 @@ function AnimalForm({ sport, animal, field }: { sport: Sport; animal: Animal; fi
   );
 }
 
-/** The admin's page for the dogs or the horses that races are drawn from. */
+/** The admin's page for the dogs, horses, riders or drivers that races are drawn from. */
 export async function Animals({ sport }: { sport: Sport }) {
   await requireAdmin();
-  const { title, one, many } = SPORTS[sport];
+  const { entrant: one, entrants: many } = SPORTS[sport];
+  const title = many[0].toUpperCase() + many.slice(1);
   const { animals, field } = (await nextRules(await getDb(), sport)).rules;
   return (
     <>

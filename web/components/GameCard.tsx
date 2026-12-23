@@ -2,14 +2,17 @@ import Link from 'next/link';
 import type { Access, Rights } from '@/lib/games';
 import { drawIdAt, drawSchedule, MAX_PICKS, NUMBERS } from '@/lib/keno-rules';
 import { spinIdAt, spinSchedule } from '@/lib/spin-rules';
+import type { Sport } from '@/lib/sports';
 import { Icon } from './Icon';
 import { countdown } from './useServerClock';
 
-type Here = 'dogs' | 'horses' | 'keno' | 'spin';
+type Here = Sport | 'keno' | 'spin';
 
 const CARDS: Record<Here, { title: string; about: string; href: string }> = {
   dogs: { title: 'Dog racing', about: 'Six greyhounds. Betting is open for 4 minutes.', href: '/' },
   horses: { title: 'Horse racing', about: 'Six horses, a race every 2 minutes.', href: '/horses' },
+  motorbikes: { title: 'Motorbike racing', about: 'Six riders on superbikes. Bet on the winner or the first three.', href: '/motorbikes' },
+  cars: { title: 'Car racing', about: 'Six racing cars, flat out from the lights to the flag.', href: '/cars' },
   keno: { title: 'Keno', about: `Pick 1 to ${MAX_PICKS} of ${NUMBERS}. A draw every 3 minutes.`, href: '/keno' },
   spin: { title: 'Spin', about: 'A wheel of 0 to 36. A number pays 36 times. A spin every 3 minutes.', href: '/spin' },
 };
@@ -53,7 +56,7 @@ function Card({ game, now, access }: { game: Here; now?: number; access?: Access
  * there for a place, to show which games still need the admin's approval.
  */
 export function GameCards({ here, now, rights }: { here: Here; now?: number; rights?: Rights }) {
-  const others = (['dogs', 'horses', 'keno', 'spin'] as const).filter((game) => game !== here);
+  const others = (['dogs', 'horses', 'motorbikes', 'cars', 'keno', 'spin'] as const).filter((game) => game !== here);
   return (
     // Not a <nav>: the menu's own styles would reach the cards.
     <div className="game-cards" role="navigation" aria-label="Other games">

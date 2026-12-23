@@ -1,9 +1,11 @@
 import type { Sport } from '@/lib/sports';
 
-/** A runner's number in its colours: the trap of a dog, or the saddle cloth of a horse. */
+const COLOURS: Record<Sport, string> = { dogs: 'trap', horses: 'cloth', motorbikes: 'livery', cars: 'livery' };
+
+/** A runner's number in its colours: the trap of a dog, the saddle cloth of a horse, or a bike's or car's paint. */
 export function Trap({ n, sport, small }: { n: number; sport: Sport; small?: boolean }) {
   return (
-    <span className={`trap ${sport === 'dogs' ? 'trap' : 'cloth'}-${n}${small ? ' trap-small' : ''}`}>
+    <span className={`trap ${COLOURS[sport]}-${n}${small ? ' trap-small' : ''}`}>
       <b>{n}</b>
     </span>
   );

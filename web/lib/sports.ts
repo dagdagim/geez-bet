@@ -1,6 +1,6 @@
-// The two kinds of race and what differs between them. No database or secrets, so the browser can use it too.
+// The kinds of race and what differs between them. No database or secrets, so the browser can use it too.
 
-export type Sport = 'dogs' | 'horses';
+export type Sport = 'dogs' | 'horses' | 'motorbikes' | 'cars';
 /**
  * Win, place and show: one runner in the first one, two or three. Quinella: the first two in any order. Exacta and
  * trifecta: the first two or three in the right order.
@@ -8,7 +8,31 @@ export type Sport = 'dogs' | 'horses';
 export type BetType = 'WIN' | 'PLACE' | 'SHOW' | 'QUINELLA' | 'EXACTA' | 'TRIFECTA';
 export type Condition = 'FAST' | 'NORMAL' | 'WET' | 'HEAVY';
 
-export const SPORTS = {
+type SportInfo = {
+  /** How many run in a new race. */
+  field: number;
+  bets: BetType[];
+  /** Seconds the winner takes to reach the line on screen. */
+  seconds: number;
+  page: string; results: string; title: string; race: string;
+  one: string; many: string; One: string;
+  /** What comes before a runner's number. */
+  number: string;
+  conditions: Record<Condition, string>;
+  /** This sport's races are numbered from here. Each sport has its own thousand million. */
+  firstId: number;
+  /** Only dogs can be sold by every place; the others need the admin's approval. */
+  open: boolean;
+  /** Who is in a race: the animal, or for motor races the rider or driver, by name. */
+  entrant: string; entrants: string;
+  /** The race's own time on the card, in seconds for each going, and how far apart they finish. */
+  time: Record<Condition, number>;
+  gaps: [number, number];
+};
+
+const VEHICLE_GOING: Record<Condition, string> = { FAST: 'Hot', NORMAL: 'Dry', WET: 'Damp', HEAVY: 'Wet' };
+
+export const SPORTS: Record<Sport, SportInfo> = {
   dogs: {
     /** How many run in a new race. */
     field: 6,
@@ -19,7 +43,9 @@ export const SPORTS = {
     one: 'dog', many: 'dogs', One: 'Dog',
     /** What comes before a runner's number. */
     number: 'Trap',
-    conditions: { FAST: 'Fast', NORMAL: 'Normal', WET: 'Wet', HEAVY: 'Heavy' } as Record<Condition, string>,
+    conditions: { FAST: 'Fast', NORMAL: 'Normal', WET: 'Wet', HEAVY: 'Heavy' },
+    firstId: 0, open: true, entrant: 'dog', entrants: 'dogs',
+    time: { FAST: 28.1, NORMAL: 28.4, WET: 28.85, HEAVY: 29.3 }, gaps: [0.02, 0.16],
   },
   horses: {
     /** New races have six. Those run before the change had eight: a race's own field is its number of runners. */
@@ -29,14 +55,44 @@ export const SPORTS = {
     page: '/horses', results: '/results/horses', title: 'Horses', race: 'Horse race',
     one: 'horse', many: 'horses', One: 'Horse',
     number: 'Horse',
-    conditions: { FAST: 'Firm', NORMAL: 'Good', WET: 'Soft', HEAVY: 'Heavy' } as Record<Condition, string>,
+    conditions: { FAST: 'Firm', NORMAL: 'Good', WET: 'Soft', HEAVY: 'Heavy' },
+    firstId: 1_000_000_000, open: false, entrant: 'horse', entrants: 'horses',
+    time: { FAST: 69.6, NORMAL: 70.4, WET: 72.1, HEAVY: 74.3 }, gaps: [0.03, 0.3],
+  },
+  motorbikes: {
+    field: 6,
+    bets: ['WIN', 'PLACE', 'SHOW', 'QUINELLA', 'EXACTA', 'TRIFECTA'],
+    seconds: 18,
+    page: '/motorbikes', results: '/results/motorbikes', title: 'Motorbikes', race: 'Motorbike race',
+    one: 'bike', many: 'bikes', One: 'Bike',
+    number: 'Bike',
+    conditions: VEHICLE_GOING,
+    firstId: 2_000_000_000, open: false, entrant: 'rider', entrants: 'riders',
+    time: { FAST: 41.2, NORMAL: 41.6, WET: 43.9, HEAVY: 46.4 }, gaps: [0.02, 0.22],
+  },
+  cars: {
+    field: 6,
+    bets: ['WIN', 'PLACE', 'SHOW', 'QUINELLA', 'EXACTA', 'TRIFECTA'],
+    seconds: 18,
+    page: '/cars', results: '/results/cars', title: 'Cars', race: 'Car race',
+    one: 'car', many: 'cars', One: 'Car',
+    number: 'Car',
+    conditions: VEHICLE_GOING,
+    firstId: 3_000_000_000, open: false, entrant: 'driver', entrants: 'drivers',
+    time: { FAST: 38.4, NORMAL: 38.8, WET: 41.3, HEAVY: 43.8 }, gaps: [0.02, 0.2],
   },
 };
 export const ALL_SPORTS = Object.keys(SPORTS) as Sport[];
 
 /** Horse races are numbered from here, far above any dog race, so a race's id says which kind it is. */
-export const FIRST_HORSE_RACE = 1_000_000_000;
-export const sportOf = (raceId: number): Sport => (raceId >= FIRST_HORSE_RACE ? 'horses' : 'dogs');
+export const FIRST_HORSE_RACE = SPORTS.horses.firstId;
+/** Each sport's races are numbered within its own thousand million. */
+const SPAN = 1_000_000_000;
+export const sportOf = (raceId: number): Sport => ALL_SPORTS.find((sport) => raceId < SPORTS[sport].firstId + SPAN) ?? 'cars';
+/** The first and last possible race ids of a sport. */
+export const idsOf = (sport: Sport): [number, number] => [SPORTS[sport].firstId, SPORTS[sport].firstId + SPAN - 1];
+/** Motorbikes and cars: they have wheels and engines, not legs. */
+export const isMotor = (sport: Sport) => sport === 'motorbikes' || sport === 'cars';
 
 /** Number shown to players: 1 to 960, then round again. */
 export const raceNumber = (raceId: number) => (raceId % 960) + 1;

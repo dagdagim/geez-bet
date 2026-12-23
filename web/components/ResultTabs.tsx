@@ -2,7 +2,8 @@ import Link from 'next/link';
 import type { Sport } from '@/lib/sports';
 
 const TABS = [
-  ['dogs', '/results', 'Dog races'], ['horses', '/results/horses', 'Horse races'], ['keno', '/results/keno', 'Keno'], ['spin', '/results/spin', 'Spin'],
+  ['dogs', '/results', 'Dog races'], ['horses', '/results/horses', 'Horse races'], ['motorbikes', '/results/motorbikes', 'Motorbikes'],
+  ['cars', '/results/cars', 'Cars'], ['keno', '/results/keno', 'Keno'], ['spin', '/results/spin', 'Spin'],
 ];
 
 export function ResultTabs({ game }: { game: Sport | 'keno' | 'spin' }) {
