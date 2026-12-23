@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
+import { createPortal } from 'react-dom';
 import { cashOutNow } from '@/app/cashier-actions';
 import type { Cashout } from '@/lib/cashier';
 import { credits, signed } from '@/lib/format';
@@ -37,7 +38,8 @@ export function CashOut({ net, empty }: { net: number; empty: boolean }) {
           <p className="notice good" role="status">
             Cashed out {signed(slip.net)} birr. <button type="button" className="link-button" onClick={() => window.print()}>Print again</button>
           </p>
-          <div className="paper" style={{ width: `${width - 8}mm` }}>
+          {/* Straight in <main>, as the printer shows only a paper there and hides the rest of the page. */}
+          {createPortal(<div className="paper" style={{ width: `${width - 8}mm` }}>
             <p className="paper-name">GreyHouse</p>
             <p className="paper-race">Cash out</p>
             <p>{slip.place}</p>
@@ -50,7 +52,7 @@ export function CashOut({ net, empty }: { net: number; empty: boolean }) {
             <p className="paper-row paper-total"><span>Handed over</span><span>{signed(slip.net)} birr</span></p>
             <p>Cashier: ________________</p>
             <p>Owner: ________________</p>
-          </div>
+          </div>, document.querySelector('main') ?? document.body)}
         </>
       )}
     </>

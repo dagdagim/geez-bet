@@ -22,7 +22,10 @@ export default async function CashierTicketsPage({ searchParams }: { searchParam
   return (
     <section className="panel page">
       <CashierTabs here="tickets" />
-      <h1>Today’s tickets</h1>
+      <div className="cash-head">
+        <h1>Today’s tickets</h1>
+        <p className="muted">Lost, won, and cashed out or not.</p>
+      </div>
       <div className="switch" role="group" aria-label="Game">
         {KINDS.map((key) => (
           <Link key={key} href={`/cashier/tickets?game=${key}`} className="switch-link" aria-current={key === kind ? 'page' : undefined}>
@@ -32,10 +35,15 @@ export default async function CashierTicketsPage({ searchParams }: { searchParam
       </div>
       {tickets.length === 0 ? <p className="muted">No {KIND_NAME[kind].toLowerCase()} tickets sold today.</p> : (
         <>
-          <p className="muted">
-            {tickets.length} {tickets.length === 1 ? 'ticket' : 'tickets'}: {count('Cashed out')} cashed out, {count('Win, not cashed out')} won
-            but not cashed out{waiting > 0 && ` (${credits(waiting)} birr to pay)`}, {count('Lost')} lost, {count('Not run yet')} not run yet.
-          </p>
+          <ul className="cash-chips" aria-label="Today in short">
+            <li><strong>{tickets.length}</strong>{tickets.length === 1 ? 'ticket' : 'tickets'}</li>
+            <li><strong>{count('Cashed out')}</strong>cashed out</li>
+            <li className={waiting > 0 ? 'cash-chip-due' : undefined}>
+              <strong>{count('Win, not cashed out')}</strong>won, not cashed out{waiting > 0 && ` · ${credits(waiting)} birr to pay`}
+            </li>
+            <li><strong>{count('Lost')}</strong>lost</li>
+            <li><strong>{count('Not run yet')}</strong>not run yet</li>
+          </ul>
           <div className="scroll">
             <table className="results">
               <thead><tr><th>Ticket</th><th>Game</th><th className="num">Stake</th><th className="num">Pays</th><th>Status</th></tr></thead>

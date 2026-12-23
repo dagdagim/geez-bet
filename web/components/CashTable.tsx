@@ -1,26 +1,29 @@
 import { type Cash, type Kind, KIND_NAME, KINDS } from '@/lib/cashier';
 import { credits, signed } from '@/lib/format';
 
-/** Cash in and out, in all and for each game. */
+/** Cash in and out, in all and for each game. A game that had no cash today is greyed. */
 export function CashTable({ all, games }: { all: Cash; games: Record<Kind, Cash> }) {
-  const row = (name: string, cash: Cash, total = false) => (
-    <tr key={name} className={total ? 'cash-total' : undefined}>
-      <th scope="row">{name}</th>
-      <td className="num">{cash.tickets}</td>
-      <td className="num">{credits(cash.taken)}</td>
-      <td className="num">{credits(cash.paid)}</td>
-      <td className="num">{signed(cash.net)}</td>
-    </tr>
-  );
+  const row = (key: string, name: string, cash: Cash, total = false) => {
+    const empty = !total && cash.tickets === 0 && cash.taken === 0 && cash.paid === 0;
+    return (
+      <tr key={key} className={total ? 'cash-total' : empty ? 'cash-empty' : undefined}>
+        <th scope="row"><span className="cash-game">{!total && <span className={`cash-dot cash-dot-${key}`} aria-hidden="true" />}{name}</span></th>
+        <td className="num">{cash.tickets}</td>
+        <td className="num">{credits(cash.taken)}</td>
+        <td className="num">{credits(cash.paid)}</td>
+        <td className="num"><strong>{signed(cash.net)}</strong></td>
+      </tr>
+    );
+  };
   return (
     <div className="scroll">
-      <table className="results">
+      <table className="results cash-table">
         <thead>
           <tr><th>Game</th><th className="num">Tickets</th><th className="num">Cash in</th><th className="num">Paid out</th><th className="num">In the drawer</th></tr>
         </thead>
         <tbody>
-          {KINDS.map((kind) => row(KIND_NAME[kind], games[kind]))}
-          {row('All games', all, true)}
+          {KINDS.map((kind) => row(kind, KIND_NAME[kind], games[kind]))}
+          {row('all', 'All games', all, true)}
         </tbody>
       </table>
     </div>

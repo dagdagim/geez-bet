@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CashierTabs } from '@/components/CashierTabs';
+import { CashSummary } from '@/components/CashSummary';
 import { CashTable } from '@/components/CashTable';
 import { isPeriod, report, type Period } from '@/lib/cashier';
 import { getDb } from '@/lib/db';
@@ -19,7 +20,10 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   return (
     <section className="panel page">
       <CashierTabs here="report" />
-      <h1>Quick report</h1>
+      <div className="cash-head">
+        <h1>Quick report</h1>
+        <p className="muted">From {from} to {to}.</p>
+      </div>
       <div className="switch" role="group" aria-label="Period">
         {(Object.keys(NAME) as Period[]).map((key) => (
           <Link key={key} href={`/cashier/report?period=${key}`} className="switch-link" aria-current={key === period ? 'page' : undefined}>
@@ -27,7 +31,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           </Link>
         ))}
       </div>
-      <p className="muted">From {from} to {to}.</p>
+      <CashSummary label={`In the drawer, ${NAME[period].toLowerCase()}`} cash={all} />
       <CashTable all={all} games={games} />
       {period !== 'day' && (
         <>
