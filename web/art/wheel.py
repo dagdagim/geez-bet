@@ -7,7 +7,7 @@ OUT = HERE + '/render/'
 os.makedirs(OUT, exist_ok=True)
 DRAFT = 'draft' in sys.argv
 SHOTS = ['bowl', 'rotor'] if 'both' in sys.argv else [a for a in sys.argv[1:] if a in ('bowl', 'rotor')]
-SIZE = 400 if DRAFT else 1400        # pixels across
+SIZE = 512 if DRAFT else 2048        # pixels across: big enough for a full-screen wheel on a sharp screen
 SCALE = 0.88                          # metres across the picture
 
 WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26]
@@ -20,6 +20,7 @@ sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'
 sc.cycles.use_denoising = True
 try: sc.cycles.denoiser = 'OPENIMAGEDENOISE'
 except Exception: pass
+sc.cycles.filter_width = 1.0        # a narrower pixel filter than the 1.5 default: crisper edges and numbers
 sc.cycles.max_bounces = 6; sc.cycles.glossy_bounces = 4; sc.cycles.sample_clamp_indirect = 6
 sc.view_settings.view_transform = 'AgX'
 sc.view_settings.look = 'AgX - Medium High Contrast'
@@ -37,18 +38,24 @@ def mat(name, color, rough=.4, metal=0., coat=0., emit=0.):
     return m
 
 def wood(name, dark, light, rough=.35, scale=55.):
-    """Lacquered wood: rings from a wave texture, broken up by noise, running round the wheel."""
+    """Lacquered wood, turned on a lathe: soft grain rings round the centre with fine pores, under a clear coat. Low
+    contrast, so it reads as polished wood and not as a pattern."""
     m = mat(name, dark, rough, coat=1.)
     nt = m.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     co = nt.nodes.new('ShaderNodeTexCoord')
-    wave = nt.nodes.new('ShaderNodeTexWave'); wave.wave_type = 'BANDS'; wave.inputs['Scale'].default_value = scale
-    wave.inputs['Distortion'].default_value = 6; wave.inputs['Detail'].default_value = 3; wave.inputs['Detail Scale'].default_value = 2.5
-    noise = nt.nodes.new('ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = 420; noise.inputs['Detail'].default_value = 4
-    mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'FLOAT'; mix.inputs[0].default_value = .25
+    grain = nt.nodes.new('ShaderNodeMapping'); grain.inputs['Scale'].default_value = (1, 14, 1)   # streaks run along y
+    wave = nt.nodes.new('ShaderNodeTexWave'); wave.wave_type = 'RINGS'; wave.rings_direction = 'Z'
+    wave.inputs['Scale'].default_value = scale * 1.6; wave.inputs['Distortion'].default_value = .9
+    wave.inputs['Detail'].default_value = 2; wave.inputs['Detail Scale'].default_value = 1.5
+    pores = nt.nodes.new('ShaderNodeTexNoise'); pores.inputs['Scale'].default_value = 900; pores.inputs['Detail'].default_value = 2
+    mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'FLOAT'; mix.inputs[0].default_value = .18
     ramp = nt.nodes.new('ShaderNodeValToRGB')
-    ramp.color_ramp.elements[0].color = (*dark, 1); ramp.color_ramp.elements[1].color = (*light, 1)
-    nt.links.new(co.outputs['Object'], wave.inputs['Vector']); nt.links.new(co.outputs['Object'], noise.inputs['Vector'])
-    nt.links.new(wave.outputs['Fac'], mix.inputs[2]); nt.links.new(noise.outputs['Fac'], mix.inputs[3])
+    ramp.color_ramp.elements[0].position = .05; ramp.color_ramp.elements[1].position = 1.
+    soft = lambda f: tuple(d + (l - d) * f for d, l in zip(dark, light))  # the grain only faintly darker or lighter
+    ramp.color_ramp.elements[0].color = (*soft(.3), 1); ramp.color_ramp.elements[1].color = (*soft(.7), 1)
+    nt.links.new(co.outputs['Object'], wave.inputs['Vector'])
+    nt.links.new(co.outputs['Object'], grain.inputs['Vector']); nt.links.new(grain.outputs['Vector'], pores.inputs['Vector'])
+    nt.links.new(wave.outputs['Fac'], mix.inputs[2]); nt.links.new(pores.outputs['Fac'], mix.inputs[3])
     nt.links.new(mix.outputs[0], ramp.inputs['Fac']); nt.links.new(ramp.outputs['Color'], b.inputs['Base Color'])
     return m
 
@@ -60,7 +67,7 @@ WALNUT = wood('walnut', (.035, .016, .008), (.11, .05, .022), .3, 70.)
 RED_M = mat('red', (.48, .012, .014), .3, coat=.8)
 BLACK_M = mat('black', (.012, .012, .014), .3, coat=.8)
 GREEN_M = mat('green', (.0, .2, .055), .3, coat=.8)
-INK = mat('ink', (.96, .94, .88), .35, coat=.5)
+INK = mat('ink', (.97, .96, .92), .35, coat=.5, emit=.35)   # a little glow keeps the numbers clean white
 SHADOW = mat('gap', (.006, .005, .005), .9)
 
 def pocket_mat(n): return GREEN_M if n == 0 else RED_M if n in RED else BLACK_M
@@ -143,7 +150,7 @@ for i, n in enumerate(WHEEL):
     rotor.append(sector(f'num{i}', R_NUM0, R_NUM1, a0, a1, .024, .021, pocket_mat(n)))
     rotor.append(sector(f'pocket{i}', R_POC0, R_POC1, a0, a1, .012, .010, pocket_mat(n)))
     a = i * STEP; r = (R_NUM0 + R_NUM1) / 2 + .002
-    rotor.append(text(f'n{i}', str(n), (r * math.sin(a), r * math.cos(a), .0255), .023, -a, INK))
+    rotor.append(text(f'n{i}', str(n), (r * math.sin(a), r * math.cos(a), .0255), .026, -a, INK))
     # frets between the pockets, and between the numbers
     fa = a0
     rotor.append(box(f'fret{i}', (.0024, R_POC1 - R_POC0 + .004, .014), ((R_POC0 + R_POC1) / 2 * math.sin(fa), (R_POC0 + R_POC1) / 2 * math.cos(fa), .018), -fa, CHROME))
@@ -184,7 +191,7 @@ for shot in SHOTS:
     for o in bowl: o.hide_render = shot != 'bowl'
     for o in rotor: o.hide_render = shot != 'rotor'
     sc.render.film_transparent = True
-    sc.cycles.samples = 24 if DRAFT else 192
+    sc.cycles.samples = 32 if DRAFT else 320
     sc.render.filepath = OUT + f'wheel-{shot}.png'
     bpy.ops.render.render(write_still=True)
     print('rendered', shot, flush=True)

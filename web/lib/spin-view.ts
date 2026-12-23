@@ -135,6 +135,8 @@ function picture(name: string) {
   }
   return image;
 }
+const ready = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0;
+
 /** Fetches the wheel's pictures ahead of time. */
 export const preloadWheel = () => ['wheel-bowl', 'wheel-rotor'].forEach(picture);
 
@@ -154,6 +156,25 @@ export function createSpinView(canvas: HTMLCanvasElement, clock: () => number): 
   let scene: SpinScene = { spin: null, resting: null };
   let path: SpinPath | null = null;
   let frame = 0;
+  // The pictures, resized once with the browser's best filter to the canvas's size in pixels. Shrinking a big
+  // picture on every frame uses a quick filter and looks soft; drawn at its own size, it stays sharp.
+  let fitted: { size: number; bowl: ImageBitmap; rotor: ImageBitmap } | null = null;
+  let fitting = 0;
+  const fit = (size: number) => {
+    if (fitted?.size === size || fitting === size || !ready(bowl) || !ready(rotor)) return;
+    fitting = size;
+    const resize = (image: HTMLImageElement) =>
+      createImageBitmap(image, { resizeWidth: size, resizeHeight: size, resizeQuality: 'high' });
+    Promise.all([resize(bowl), resize(rotor)]).then(
+      ([b, r]) => {
+        if (fitting !== size) return void (b.close(), r.close());
+        fitted?.bowl.close();
+        fitted?.rotor.close();
+        fitted = { size, bowl: b, rotor: r };
+      },
+      () => (fitting = 0),
+    );
+  };
 
   const draw = () => {
     frame = requestAnimationFrame(draw);
@@ -162,26 +183,31 @@ export function createSpinView(canvas: HTMLCanvasElement, clock: () => number): 
     if (canvas.width !== size) canvas.width = canvas.height = size;
     const now = clock();
     const scale = size / PICTURE;
+    fit(size);
+    const sharp = fitted?.size === size ? fitted : null;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, size, size);
-    if (bowl.complete && bowl.naturalWidth) ctx.drawImage(bowl, 0, 0, size, size);
+    if (sharp) ctx.drawImage(sharp.bowl, 0, 0);
+    else if (ready(bowl)) ctx.drawImage(bowl, 0, 0, size, size);
     const turn = rotorAngle(now);
-    if (rotor.complete && rotor.naturalWidth) {
+    if (sharp || ready(rotor)) {
       ctx.setTransform(1, 0, 0, 1, size / 2, size / 2);
       ctx.rotate(turn);
-      ctx.drawImage(rotor, -size / 2, -size / 2, size, size);
+      ctx.drawImage(sharp ? sharp.rotor : rotor, -size / 2, -size / 2, size, size);
     }
     ctx.setTransform(scale, 0, 0, scale, size / 2, size / 2);
 
     const { spin } = scene;
     const t = spin ? (now - spin.startsAt) / 1000 : -Infinity;
     if (spin && t >= 0 && path) {
-      // A fast ball is a streak: a few faint copies along the way it came.
+      // A very fast ball leaves a faint trail of a few copies just behind it; a slower one is drawn sharp.
       const where = path.at(t);
-      const copies = clamp(Math.round(Math.abs(where.speed) * 1.4), 1, 9);
+      const copies = clamp(Math.round(Math.abs(where.speed) * 0.6), 1, 4);
       for (let k = copies - 1; k >= 0; k--) {
-        const p = k === 0 ? where : path.at(t - (k / copies) * 0.016);
-        drawBall(ctx, p.angle, p.r, p.up, k === 0 ? 1 : 0.5 / copies, k === 0);
+        const p = k === 0 ? where : path.at(t - (k / copies) * 0.008);
+        drawBall(ctx, p.angle, p.r, p.up, k === 0 ? 1 : 0.25 / copies, k === 0);
       }
     } else if (scene.resting !== null && !(spin && t > -3.5)) {
       drawBall(ctx, turn + WHEEL.indexOf(scene.resting) * STEP, POCKET, 0, 1, true);
@@ -195,7 +221,11 @@ export function createSpinView(canvas: HTMLCanvasElement, clock: () => number): 
       scene = next;
       if (changed) path = next.spin ? planSpin(next.spin.id, next.spin.result, next.spin.startsAt) : null;
     },
-    destroy: () => cancelAnimationFrame(frame),
+    destroy() {
+      cancelAnimationFrame(frame);
+      fitted?.bowl.close();
+      fitted?.rotor.close();
+    },
   };
 }
 
