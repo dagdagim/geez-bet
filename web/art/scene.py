@@ -243,14 +243,14 @@ def stand(people, x0, density=1.):
     box(X(a), X(b), 88, 88.6, 2.2, 8.6, dark, .05)
     for k in (2, 9.5): box(X(a+k-.2), X(a+k+.2), 88.2, 88.5, 0, 2.3, steel)
     text('GREYHOUSE', (X((a+b)/2), 87.95, 7.75), 1.15, lit); text('RACE NIGHT', (X((a+b)/2), 87.95, 2.85), .62, red)
-    for k in range(8 if HORSES else 0):
-        x = a+1.75+(k % 4)*2.67; z = 6.1-(k//4)*1.75; ink = SILK[k+1][1]
-        box(X(x-1.1), X(x+1.1), 87.93, 87.98, z-.75, z+.75, mat('p', SILK[k+1][0], emit=.5)); text(str(k+1), (X(x), 87.9, z), 1.3, mat('n', ink, emit=3 if sum(ink) > 1 else 0))
+    for k in range(6 if HORSES else 0):
+        x = a+2.15+(k % 3)*3.6; z = 6.1-(k//3)*1.75; ink = SILK[k+1][1]
+        box(X(x-1.3), X(x+1.3), 87.93, 87.98, z-.75, z+.75, mat('p', SILK[k+1][0], emit=.5)); text(str(k+1), (X(x), 87.9, z), 1.3, mat('n', ink, emit=3 if sum(ink) > 1 else 0))
     for k in range(0 if HORSES else 6):
         c = [(.7, .02, .03), (.02, .10, .5), (.8, .8, .8), (.03, .03, .03), (.9, .28, .02), (.8, .8, .8)][k]; x = a+2.15+(k % 3)*3.6; z = 6.1-(k//3)*1.75
         box(X(x-1.3), X(x+1.3), 87.93, 87.98, z-.75, z+.75, mat('p', c, emit=.5)); text(str(k+1), (X(x), 87.9, z), 1.3, mat('n', (1, 1, 1), emit=3) if k in (0, 1, 3) else mat('n6', (.45, .005, .01), .6) if k == 5 else dark)
     # -- barrier of lit boards along the whole front
-    cols = [((.014, .03, .10), 'GREYHOUSE', (1, .85, .4)), ((.30, .012, .02), 'RACE NIGHT', (1, 1, 1)), ((.015, .10, .06), 'EVERY 2 MINUTES' if HORSES else 'EVERY 90 SECONDS', (1, 1, 1)), ((.02, .02, .025), 'HORSES 1 TO 8' if HORSES else 'TRAP 1 TO 6', (1, .6, .15))]
+    cols = [((.014, .03, .10), 'GREYHOUSE', (1, .85, .4)), ((.30, .012, .02), 'RACE NIGHT', (1, 1, 1)), ((.015, .10, .06), 'EVERY 2 MINUTES' if HORSES else 'EVERY 4½ MINUTES', (1, 1, 1)), ((.02, .02, .025), 'HORSES 1 TO 6' if HORSES else 'TRAP 1 TO 6', (1, .6, .15))]
     n = 20
     for k in range(n):
         c, s, ink = cols[k % 4]; w = SPAN/n
@@ -423,7 +423,7 @@ elif shot == 'infield':                                                  # 40 m 
     blk = mat('b', (.015, .017, .02), .5); st = mat('s', (.5, .52, .55), .4, .9); am = mat('am', (1, .6, .1), emit=6, emit_color=(1, .5, .06)); wh = mat('wh', (1, 1, 1), emit=3)
     box(15, 22.6, 35, 35.5, 1.0, 4.1, blk, .04)                          # big screen
     sc_m = mat('scr', (.004, .010, .030), .55, emit=.10, emit_color=(.03, .09, .30)); box(15.15, 22.45, 34.97, 35.0, 1.12, 3.98, sc_m)
-    text('GREYHOUSE', (18.8, 34.9, 3.35), .78, mat('gold', (1, .8, .3), emit=3.5, emit_color=(1, .74, .25))); text('RACE NIGHT', (18.8, 34.9, 2.45), .62, wh); text('A RACE EVERY 2 MINUTES' if HORSES else 'A RACE EVERY 90 SECONDS', (18.8, 34.9, 1.65), .36, am)
+    text('GREYHOUSE', (18.8, 34.9, 3.35), .78, mat('gold', (1, .8, .3), emit=3.5, emit_color=(1, .74, .25))); text('RACE NIGHT', (18.8, 34.9, 2.45), .62, wh); text('A RACE EVERY 2 MINUTES' if HORSES else 'A RACE EVERY 4½ MINUTES', (18.8, 34.9, 1.65), .36, am)
     for x in (16.2, 21.4): box(x-.1, x+.1, 35.1, 35.4, 0, 1.0, st)
     for x in (0, 24, 40, 58):
         if x < 79: tube((x+.6, 35, 0), (x+.6, 35, 3.4), .045, blk); box(x+.35, x+.85, 34.8, 35.2, 3.4, 3.48, mat('lh', (1, 1, 1), emit=24, emit_color=(1, .9, .72)))
