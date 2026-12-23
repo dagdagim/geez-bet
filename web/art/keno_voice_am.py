@@ -13,7 +13,14 @@ TENS = ['', 'አስራ', 'ሃያ', 'ሠላሳ', 'አርባ', 'ሃምሳ', 'ስ�
 
 
 def words(n): return 'አስር' if n == 10 else ' '.join(w for w in (TENS[n // 10], ONES[n % 10]) if w)
-def seconds(text): return min(MOST, max(.62, .34 + .1 * len(text.replace(' ', ''))))
+def seconds(text):
+    # A one-word number is left to take its own time: squeezed into a short slot, the model gives a hum, not a word.
+    return None if ' ' not in text else min(MOST, max(.62, .34 + .1 * len(text.replace(' ', ''))))
+
+
+def spoken(a):
+    """Speech has sharp peaks over its average loudness; the hum the model gives when it fails is flat."""
+    a = np.asarray(a, np.float64).squeeze(); return np.abs(a).max() / max(np.sqrt(np.mean(a ** 2)), 1e-9) > 5
 
 
 LINES = {'start': ('አሁን ቁጥሮቹ ይወጣሉ።', None), 'end': ('ሃያዎቹም ቁጥሮች ወጥተዋል።', None)}
@@ -27,10 +34,12 @@ if missing:
     voice = model.create_voice_clone_prompt('am/voice.wav', VOICE_SAYS)
     for key in missing:
         text, long = LINES[key]
-        torch.manual_seed(1)
-        a = model.generate(text=text, language='Amharic', voice_clone_prompt=voice, duration=long,
-                           generation_config=Config(num_step=16, guidance_scale=2., pad_duration=0., fade_duration=.02))[0]
-        sf.write(f'am/lines/{key}.wav', np.asarray(a).squeeze(), SR); print(key, flush=True)
+        for seed in range(1, 9):                                         # another try for a line that came out as a hum
+            torch.manual_seed(seed)
+            a = model.generate(text=text, language='Amharic', voice_clone_prompt=voice, duration=long,
+                               generation_config=Config(num_step=16, guidance_scale=2., pad_duration=0., fade_duration=.02))[0]
+            if spoken(a): break
+        sf.write(f'am/lines/{key}.wav', np.asarray(a).squeeze(), SR); print(key, 'seed', seed, 'spoken', spoken(a), flush=True)
 
 
 def tidy(key):
@@ -44,7 +53,9 @@ def tidy(key):
 at, parts, spans, gap = 0., [], {}, np.zeros(int(.25 * SR))
 for key in LINES:
     a = tidy(key)
-    assert not key.isdigit() or len(a) / SR <= MOST + .02, f'{key} is too long'
+    if key.isdigit() and len(a) / SR > MOST:                            # a word left to its own time can run long:
+        n = int(MOST * SR); a = np.interp(np.arange(n) * len(a) / n, np.arange(len(a)), a)   # a little quicker
+    if key.isdigit() and not spoken(sf.read(f'am/lines/{key}.wav')[0]): print(key, 'may be a hum: listen to it', flush=True)
     spans[key] = [round(at, 3), round(len(a) / SR, 3)]
     parts += [a, gap]; at += (len(a) + len(gap)) / SR
 sf.write('am/numbers.wav', np.concatenate(parts).astype(np.float32), SR)
