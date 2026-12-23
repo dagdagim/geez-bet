@@ -3,6 +3,7 @@ import { saveSettings } from '@/app/admin/actions';
 import { ActionForm } from '@/components/ActionForm';
 import { TelegramPanel } from '@/components/TelegramPanel';
 import { getDb } from '@/lib/db';
+import { CREDITS_PER_BIRR, PROMOTION_CREDITS_PER_BIRR } from '@/lib/deposits';
 import { getHouse } from '@/lib/house';
 import { requireAdmin } from '@/lib/session';
 
@@ -10,6 +11,7 @@ export const metadata: Metadata = { title: 'Settings' };
 
 const SWITCHES = [
   ['betting', 'Take bets'], ['registration', 'Let new players join'],
+  ['promotion', `Promotion: 1 birr buys ${PROMOTION_CREDITS_PER_BIRR} credits instead of ${CREDITS_PER_BIRR} (2000 birr = ${(2000 * PROMOTION_CREDITS_PER_BIRR).toLocaleString('en-US')} credits)`],
 ] as const;
 const AMOUNTS = [
   ['minStake', 'Smallest stake'], ['maxStake', 'Largest stake'], ['startBalance', 'Free credits for a new account'],

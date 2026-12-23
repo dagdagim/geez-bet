@@ -15,6 +15,8 @@ export type House = {
   cbe: string;
   /** Shown at the top of every page for players. Empty for none. */
   announcement: string;
+  /** Payments sent while this is on buy PROMOTION_CREDITS_PER_BIRR credits for each birr. */
+  promotion: boolean;
 };
 
 export const DEFAULT_HOUSE: House = {
@@ -26,6 +28,7 @@ export const DEFAULT_HOUSE: House = {
   telebirr: '',
   cbe: '',
   announcement: '',
+  promotion: false,
 };
 
 export async function getHouse(db: Queries): Promise<House> {

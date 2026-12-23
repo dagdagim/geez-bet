@@ -3,7 +3,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { acceptDeposit, act, AdminError, refuseDeposit, setAccess } from './admin.ts';
 import type { Db, Queries } from './db.ts';
-import { CREDITS_PER_BIRR, imageType, listDeposits, readScreenshot, type Deposit } from './deposits.ts';
+import { CREDITS_PER_BIRR, imageType, PROMOTION_CREDITS_PER_BIRR, listDeposits, readScreenshot, type Deposit } from './deposits.ts';
 import { credits, METHOD, parseStake } from './format.ts';
 import { requestOf, waitingRequests, type GameRequest } from './game-access.ts';
 import { GAMES, isGame, type Game } from './games.ts';
@@ -169,7 +169,7 @@ const getDeposit = async (db: Queries, id: number) => (await listDeposits(db, { 
 function describe(d: Deposit, by?: string) {
   const lines = [
     `Payment ${d.id} from ${d.player}`,
-    `${METHOD[d.method]}: ${credits(d.amount)} birr, for ${credits(d.amount * CREDITS_PER_BIRR)} credits`,
+    `${METHOD[d.method]}: ${credits(d.amount)} birr, for ${credits(d.amount * d.rate)} credits${d.rate === CREDITS_PER_BIRR ? '' : ' (promotion)'}`,
     `Transaction ID: ${d.reference ?? 'not given, see the screenshot'}`,
   ];
   if (d.status === 'PENDING') {
@@ -359,7 +359,13 @@ async function handleTap(db: Db, bot: Bot, tap: any, now: number) {
 
   try {
     if (what === 'sure') {
-      await show(keyboard([[`Yes, it arrived: add ${credits(deposit.amount * CREDITS_PER_BIRR)} credits`, `yes:${id}`]], back));
+      // The promotion's button goes first while the payment was sent during one.
+      const usual: Button = [`Yes: add ${credits(deposit.amount * CREDITS_PER_BIRR)} credits`, `yes:${id}:${CREDITS_PER_BIRR}`];
+      const promo: Button = [
+        `Yes, promotion ${PROMOTION_CREDITS_PER_BIRR}×: add ${credits(deposit.amount * PROMOTION_CREDITS_PER_BIRR)} credits`,
+        `yes:${id}:${PROMOTION_CREDITS_PER_BIRR}`,
+      ];
+      await show(keyboard(...(deposit.rate === CREDITS_PER_BIRR ? [[usual], [promo]] : [[promo], [usual]]), back));
     } else if (what === 'no') {
       await show(keyboard(...REASONS.map((reason, i): Button[] => [[reason, `for:${id}:${i}`]]), [['Another reason', `why:${id}`]], back));
     } else if (what === 'back') await show(firstButtons(deposit));
@@ -370,7 +376,8 @@ async function handleTap(db: Db, bot: Bot, tap: any, now: number) {
         ? 'the birr that arrived, such as 450.'
         : 'the transaction ID and the birr that arrived, such as CJK5ABC123 450.');
     } else if (what === 'yes') {
-      await acceptDeposit(db, admin, now, id, deposit.amount, deposit.reference ?? '');
+      const promotion = choice ? Number(choice) === PROMOTION_CREDITS_PER_BIRR : undefined;
+      await acceptDeposit(db, admin, now, id, deposit.amount, deposit.reference ?? '', promotion);
       await closeDeposit(db, id, admin.name);
     } else if (what === 'for' && REASONS[Number(choice)]) {
       await refuseDeposit(db, admin, now, id, REASONS[Number(choice)]);

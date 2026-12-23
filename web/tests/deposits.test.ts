@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
-import { acceptDeposit, AdminError, readLog, refuseDeposit } from '../lib/admin.ts';
+import { acceptDeposit, AdminError, readLog, refuseDeposit, setHouse } from '../lib/admin.ts';
 import {
   countWaiting, DepositError, imageType, listDeposits, MAX_SCREENSHOT, readReference, readScreenshot, sendDeposit,
 } from '../lib/deposits.ts';
@@ -82,6 +82,34 @@ test('the admin gives what arrived, and has to write down the transaction ID', a
   assert.equal(await balance(), 199_000);
   const [done] = await listDeposits(db, { waiting: false }, 9);
   assert.deepEqual([done.amount, done.credited, done.reference], [100_000, 199_000, 'FT25001ABCDE']);
+});
+
+test('a payment sent during a promotion buys 5 credits a birr, even if accepted after it ends', async () => {
+  const { db, id, admin, send, balance } = await setup();
+  await setHouse(db, admin, NOW, { promotion: true });
+  assert.match((await readLog(db, 1))[0].action, /Set the promotion \(5 credits a birr\) to on/);
+  const during = await send({ amount: 200_000 });
+  assert.equal((await listDeposits(db, { userId: id }, 1))[0].rate, 5);
+  await setHouse(db, admin, NOW, { promotion: false });
+  const after = await send({ amount: 50_000, reference: 'CJK5XYZ789' });
+  await acceptDeposit(db, admin, NOW, during, 200_000, 'CJK5ABC123');
+  assert.equal(await balance(), 1_000_000); // 2000 birr, 10,000 credits
+  await acceptDeposit(db, admin, NOW, after, 50_000, 'CJK5XYZ789');
+  assert.equal(await balance(), 1_100_000);
+  assert.deepEqual((await listDeposits(db, { userId: id }, 9)).map((d) => [d.rate, d.credited]), [[2, 100_000], [5, 1_000_000]]);
+});
+
+test('the admin decides on the promotion when accepting a payment', async () => {
+  const { db, admin, send, balance } = await setup();
+  const payment = await send({ amount: 200_000 }); // sent with no promotion on
+  await acceptDeposit(db, admin, NOW, payment, 200_000, 'CJK5ABC123', true);
+  assert.equal(await balance(), 1_000_000);
+  assert.match((await readLog(db, 1))[0].action, /added 10,000\.00 credits with the promotion, 5 credits a birr\./);
+  await setHouse(db, admin, NOW, { promotion: true });
+  const second = await send({ amount: 50_000, reference: 'CJK5XYZ789' }); // sent during one, but the admin says no
+  await acceptDeposit(db, admin, NOW, second, 50_000, 'CJK5XYZ789', false);
+  assert.equal(await balance(), 1_100_000);
+  assert.deepEqual((await listDeposits(db, { waiting: false }, 9)).map((d) => d.rate), [2, 5]);
 });
 
 test('bad reports are refused and nothing is kept', async () => {

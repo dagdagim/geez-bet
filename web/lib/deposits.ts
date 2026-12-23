@@ -14,6 +14,8 @@ export type Deposit = {
   amount: number;
   /** The credits added to their account. */
   credited: number;
+  /** Credits for each birr, fixed when the payment was sent. */
+  rate: number;
   reference: string | null;
   screenshot: boolean;
   status: 'PENDING' | 'ACCEPTED' | 'REFUSED';
@@ -27,6 +29,9 @@ export class DepositError extends Error {}
 
 /** What a player gets for each birr they send. */
 export const CREDITS_PER_BIRR = 2;
+/** What each birr buys while the admin runs a promotion: 2000 birr for 10,000 credits. */
+export const PROMOTION_CREDITS_PER_BIRR = 5;
+export const creditsPerBirr = (house: { promotion: boolean }) => house.promotion ? PROMOTION_CREDITS_PER_BIRR : CREDITS_PER_BIRR;
 /** Vercel takes no request over 4.5 MB. */
 export const MAX_SCREENSHOT = 4 * 1024 * 1024;
 export const MAX_WAITING = 3;
@@ -54,7 +59,8 @@ type Report = { method: string; amount: number; reference: string; screenshot: U
 export async function sendDeposit(db: Db, userId: number, report: Report, now: number) {
   const { amount, screenshot } = report;
   const method = report.method as Method;
-  if (!Object.hasOwn(METHOD, method) || !(await getHouse(db))[method]) throw new DepositError('Pick how you paid.');
+  const house = await getHouse(db);
+  if (!Object.hasOwn(METHOD, method) || !house[method]) throw new DepositError('Pick how you paid.');
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new DepositError('Enter the amount you sent as a number, such as 500 or 1250.50.');
   }
@@ -77,9 +83,9 @@ export async function sendDeposit(db: Db, userId: number, report: Report, now: n
     }
     if (reference && await isUsed(db, reference)) throw new DepositError('That transaction ID has already been used.');
     const row = await db.get(
-      `INSERT INTO deposits (user_id, method, amount, reference, sent_at, screenshot) VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id`,
-      userId, method, amount, reference, now, screenshot,
+      `INSERT INTO deposits (user_id, method, amount, reference, sent_at, screenshot, rate)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      userId, method, amount, reference, now, screenshot, creditsPerBirr(house),
     );
     return Number(row!.id);
   });
@@ -95,7 +101,7 @@ export async function listDeposits(
 ): Promise<Deposit[]> {
   const { waiting = null, userId = null, id = null } = filter;
   const rows = await db.all(
-    `SELECT d.id, user_id, name, method, amount, credited, reference, screenshot IS NOT NULL AS pictured, status, note, sent_at,
+    `SELECT d.id, user_id, name, method, amount, credited, rate, reference, screenshot IS NOT NULL AS pictured, status, note, sent_at,
        (SELECT string_agg(DISTINCT u.name, ', ') FROM deposits other JOIN users u ON u.id = other.user_id
         WHERE other.reference = d.reference AND other.user_id <> d.user_id AND other.status <> 'REFUSED') AS same_as
      FROM deposits d JOIN users ON users.id = d.user_id
@@ -111,6 +117,7 @@ export async function listDeposits(
     method: row.method as Method,
     amount: Number(row.amount),
     credited: Number(row.credited),
+    rate: Number(row.rate),
     reference: row.reference === null ? null : String(row.reference),
     screenshot: Boolean(row.pictured),
     status: row.status as Deposit['status'],

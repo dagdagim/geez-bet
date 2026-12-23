@@ -120,6 +120,7 @@ export async function saveSettings(_: FormState, form: FormData) {
       telebirr: text(form, 'telebirr').replace(/\s/g, ''),
       cbe: text(form, 'cbe').replace(/\s/g, ''),
       announcement: text(form, 'announcement'),
+      promotion: form.get('promotion') === 'on',
     }),
   );
 }
@@ -155,7 +156,9 @@ export async function changeBalance(_: FormState, form: FormData) {
 
 export async function acceptPayment(_: FormState, form: FormData) {
   return run(async (db, admin, now) => {
-    const done = await acceptDeposit(db, admin, now, id(form), money(form, 'amount'), text(form, 'reference'));
+    const done = await acceptDeposit(
+      db, admin, now, id(form), money(form, 'amount'), text(form, 'reference'), form.get('promotion') === 'on',
+    );
     after(() => closeDeposit(db, id(form), admin.name));
     return done;
   });

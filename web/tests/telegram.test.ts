@@ -103,6 +103,14 @@ test('two taps turn a payment into credits, once', async (t) => {
   for (const data of [`yes:${payment}`, `for:${payment}:0`]) assert.match(await tap(data), /already been accepted/);
   assert.equal(await balance(), 100_000);
   assert.equal((await read(payment)).status, 'ACCEPTED');
+
+  // The admin picks the promotion's button: 5 credits for each birr.
+  const promoted = await show({ reference: 'CJK5XYZ789' });
+  await tap(`sure:${promoted}`);
+  const buttons = calls.filter((c) => c.method === 'editMessageReplyMarkup').at(-1)!.body.reply_markup.inline_keyboard;
+  assert.deepEqual(buttons.slice(0, 2).map((row: any) => row[0].text), ['Yes: add 1,000.00 credits', 'Yes, promotion 5×: add 2,500.00 credits']);
+  assert.equal(await tap(buttons[1][0].callback_data), undefined);
+  assert.equal(await balance(), 350_000);
   assert.match((await readLog(db, 1))[0].action, /Accepted Telebirr payment/);
 });
 

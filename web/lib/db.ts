@@ -278,6 +278,8 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
     SELECT id, (extract(epoch FROM now()) * 1000)::bigint, balance, balance, 'START', 'Balance when the credit log began'
     FROM users;
   `,
+  // Credits per birr, kept with each payment: one sent during a promotion gets the promotion's rate when accepted.
+  'ALTER TABLE deposits ADD COLUMN rate integer NOT NULL DEFAULT 2',
 ];
 
 const queries = ({ query }: Connection): Queries => ({

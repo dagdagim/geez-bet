@@ -6,7 +6,7 @@ import { PaymentTable } from '@/components/PaymentTable';
 import { ScreenshotInput } from '@/components/ScreenshotInput';
 import { Waiting } from '@/components/Waiting';
 import { getDb } from '@/lib/db';
-import { CREDITS_PER_BIRR, listDeposits, MAX_SCREENSHOT, type Method } from '@/lib/deposits';
+import { CREDITS_PER_BIRR, creditsPerBirr, listDeposits, MAX_SCREENSHOT, type Method } from '@/lib/deposits';
 import { METHOD } from '@/lib/format';
 import { getHouse } from '@/lib/house';
 import { requirePlayer } from '@/lib/session';
@@ -18,6 +18,7 @@ export default async function AddMoneyPage() {
   const db = await getDb();
   const house = await getHouse(db);
   const ways = (Object.keys(METHOD) as Method[]).filter((method) => house[method]);
+  const rate = creditsPerBirr(house);
   const payments = await listDeposits(db, { userId: user.id }, 50);
   return (
     <Waiting>
@@ -27,9 +28,15 @@ export default async function AddMoneyPage() {
           <p className="notice bad whole">Payments are closed at the moment. Please contact the admin.</p>
         ) : (
           <>
+            {house.promotion && (
+              <p className="promo whole">
+                <strong>Promotion</strong> Every birr gives {rate} credits instead of {CREDITS_PER_BIRR}: send 2,000 birr and
+                get {(2000 * rate).toLocaleString('en-US')} credits.
+              </p>
+            )}
             <section className="panel">
               <h2>1. Send the money</h2>
-              <p>Send it to one of these accounts. 1 birr gives you {CREDITS_PER_BIRR} credits.</p>
+              <p>Send it to one of these accounts. 1 birr gives you {rate} credits.</p>
               <dl className="pay-to">
                 {ways.map((method) => (
                   <div key={method}>

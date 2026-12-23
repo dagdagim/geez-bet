@@ -4,7 +4,7 @@ import { createUser, isUsername, resetPassword, type Role } from './accounts.ts'
 import { getRace, isVoid, keepRace, openBets, readBets, refund, settleBets, type Bet } from './betting.ts';
 import { logCredits } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
-import { CREDITS_PER_BIRR, isUsed, readReference } from './deposits.ts';
+import { CREDITS_PER_BIRR, isUsed, PROMOTION_CREDITS_PER_BIRR, readReference } from './deposits.ts';
 import { credits, METHOD, startOfDay, zoneOffset } from './format.ts';
 import { getHouse, saveHouse, type House } from './house.ts';
 import { getDraw, getKenoRules, keepDraw, saveKenoRules, voidDraws, type KenoRules } from './keno.ts';
@@ -318,7 +318,7 @@ export async function saveAnimal(db: Db, admin: Admin, now: number, sport: Sport
 const SETTING: Record<keyof House, string> = {
   betting: 'taking bets', registration: 'new accounts', minStake: 'smallest stake',
   maxStake: 'largest stake', startBalance: 'starting balance', telebirr: 'Telebirr number', cbe: 'CBE account',
-  announcement: 'announcement',
+  announcement: 'announcement', promotion: 'the promotion (5 credits a birr)',
 };
 const say = (value: string | number | boolean) => {
   if (typeof value === 'boolean') return value ? 'on' : 'off';
@@ -449,28 +449,38 @@ export async function newPassword(db: Db, admin: Admin, now: number, id: number)
 /** The payment, if nobody has decided on it yet. */
 async function waitingDeposit(db: Queries, id: number) {
   const row = await db.get(
-    "SELECT user_id, name, method FROM deposits JOIN users ON users.id = user_id WHERE deposits.id = $1 AND status = 'PENDING'", id,
+    "SELECT user_id, name, method, rate FROM deposits JOIN users ON users.id = user_id WHERE deposits.id = $1 AND status = 'PENDING'", id,
   );
   if (!row) throw new AdminError('That payment has already been accepted or refused.');
-  return { userId: Number(row.user_id), name: String(row.name), method: METHOD[row.method as keyof typeof METHOD] };
+  return {
+    userId: Number(row.user_id), name: String(row.name), method: METHOD[row.method as keyof typeof METHOD], rate: Number(row.rate),
+  };
 }
 
-/** Gives the player credits for money that has arrived. `amount` is the birr that arrived, whatever the player said. */
-export async function acceptDeposit(db: Db, admin: Admin, now: number, id: number, amount: number, typed: string) {
+/**
+ * Gives the player credits for money that has arrived. `amount` is the birr that arrived, whatever the player said.
+ * `promotion` is the admin's choice of 5 credits a birr or the usual 2; left out, the payment keeps the rate it was sent at.
+ */
+export async function acceptDeposit(
+  db: Db, admin: Admin, now: number, id: number, amount: number, typed: string, promotion?: boolean,
+) {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new AdminError('Enter the birr that arrived, such as 500.');
   const reference = readReference(typed);
   if (!reference) throw new AdminError('Enter the transaction ID from the payment. It stops the same payment being used twice.');
   return act(db, admin, now, async (db) => {
-    const { userId, name, method } = await waitingDeposit(db, id);
-    const bought = amount * CREDITS_PER_BIRR;
+    const waiting = await waitingDeposit(db, id);
+    const { userId, name, method } = waiting;
+    const rate = promotion === undefined ? waiting.rate : promotion ? PROMOTION_CREDITS_PER_BIRR : CREDITS_PER_BIRR;
+    const bought = amount * rate;
     if (await isUsed(db, reference)) throw new AdminError(`Credits were already given for ${reference}. Refuse this one.`);
     await db.run(
-      "UPDATE deposits SET status = 'ACCEPTED', credited = $1, reference = $2, decided_at = $3 WHERE id = $4",
-      bought, reference, now, id,
+      "UPDATE deposits SET status = 'ACCEPTED', credited = $1, reference = $2, decided_at = $3, rate = $5 WHERE id = $4",
+      bought, reference, now, id, rate,
     );
     await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2', bought, userId);
-    await logCredits(db, userId, now, bought, 'DEPOSIT', null, `${METHOD[method as keyof typeof METHOD] ?? method} payment ${reference}`);
-    return `Accepted ${method} payment ${reference} from ${name}. ${credits(amount)} birr arrived, added ${credits(bought)} credits.`;
+    const promo = rate === CREDITS_PER_BIRR ? '' : ` with the promotion, ${rate} credits a birr`;
+    await logCredits(db, userId, now, bought, 'DEPOSIT', null, `${method} payment ${reference}${promo}`);
+    return `Accepted ${method} payment ${reference} from ${name}. ${credits(amount)} birr arrived, added ${credits(bought)} credits${promo}.`;
   });
 }
 

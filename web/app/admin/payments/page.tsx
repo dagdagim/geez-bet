@@ -7,7 +7,7 @@ import { PaymentTable } from '@/components/PaymentTable';
 import { Waiting } from '@/components/Waiting';
 import { PAGE } from '@/lib/admin';
 import { getDb } from '@/lib/db';
-import { CREDITS_PER_BIRR, listDeposits, type Deposit } from '@/lib/deposits';
+import { CREDITS_PER_BIRR, listDeposits, PROMOTION_CREDITS_PER_BIRR, type Deposit } from '@/lib/deposits';
 import { credits, localTime, METHOD } from '@/lib/format';
 import { requireAdmin } from '@/lib/session';
 
@@ -64,7 +64,9 @@ function Payment({ payment: p }: { payment: Deposit }) {
         <p className="payment-sum">{credits(p.amount)} birr</p>
         <p>
           <Link href={`/admin/players/${p.userId}`}>{p.player}</Link> paid with {METHOD[p.method]}. Sent{' '}
-          {localTime(p.sentAt)}. That buys {credits(p.amount * CREDITS_PER_BIRR)} credits.
+          {localTime(p.sentAt)}. That buys {credits(p.amount * CREDITS_PER_BIRR)} credits, or{' '}
+          {credits(p.amount * PROMOTION_CREDITS_PER_BIRR)} with the promotion.
+          {p.rate !== CREDITS_PER_BIRR && ' It was sent while the promotion was on.'}
         </p>
         {p.sameAs && (
           <p className="notice bad">The same transaction ID was sent by {p.sameAs}. Find out whose payment it is.</p>
@@ -88,6 +90,10 @@ function Payment({ payment: p }: { payment: Deposit }) {
               defaultValue={p.reference ?? ''}
             />
           </div>
+          <label className="check whole promo-check">
+            <input type="checkbox" name="promotion" defaultChecked={p.rate !== CREDITS_PER_BIRR} />
+            Promotion: give {PROMOTION_CREDITS_PER_BIRR} credits for each birr ({PROMOTION_CREDITS_PER_BIRR}×) instead of {CREDITS_PER_BIRR}
+          </label>
         </ActionForm>
         <ActionForm action={refusePayment} button="Refuse" look="danger" className="fields">
           {who}

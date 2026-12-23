@@ -109,6 +109,15 @@ input:not([type='checkbox'], [type='hidden']), select {
 .countdown.urgent strong { color: var(--bad); }
 .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 16px; }
 .announcement { margin-bottom: 16px; background: var(--night); color: #fff; }
+.promo {
+  margin: 0; padding: 14px 16px; border-radius: var(--radius); color: #fff; font-weight: 500;
+  background: linear-gradient(120deg, #b4231f, #e0641a);
+}
+.promo-check { padding: 10px 12px; border-radius: var(--radius); background: #fff3e6; border: 1px solid #f2b37a; font-weight: 600; }
+.promo strong {
+  display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 999px;
+  background: #fff; color: #b4231f; font-size: .8em; letter-spacing: .06em; text-transform: uppercase;
+}
 .room { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 .room-main, .room-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .room-side { position: sticky; top: 16px; }
