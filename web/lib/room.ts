@@ -1,5 +1,9 @@
-// What the race, Keno and Spin pages are allowed to show at a given moment.
-import { drawBets, getRaces, raceBets, spinBets, voidRaces, type KenoBet, type RaceBet, type SpinBet } from './betting.ts';
+// What the race, Keno, Spin and Bingo pages are allowed to show at a given moment.
+import {
+  bingoBets, drawBets, getRaces, raceBets, spinBets, voidRaces, type BingoBet, type KenoBet, type RaceBet, type SpinBet,
+} from './betting.ts';
+import { getBingoRules, getBingos } from './bingo.ts';
+import { bingoIdAt, bingoNumber, bingoSchedule } from './bingo-rules.ts';
 import type { Queries } from './db.ts';
 import { getHouse } from './house.ts';
 import { getDraws, getKenoRules, voidDraws } from './keno.ts';
@@ -179,5 +183,56 @@ export async function buildSpin(db: Queries, user: { id: number; balance: number
     user: user && { balance: user.balance },
     bets: user ? await spinBets(db, user.id, id) : [],
     lastBets: user ? await spinBets(db, user.id, id - 1) : [],
+  };
+}
+
+export type BingoRoom = Schedule & {
+  now: number;
+  id: number;
+  number: number;
+  /** What a card pays by lines completed. See bingoPays in lib/bingo-rules.ts. */
+  pays: number[];
+  hash: string;
+  /** The balls in the order they come out. Null until the draw starts. */
+  result: number[] | null;
+  settled: boolean;
+  void: boolean;
+  betting: boolean;
+  stakes: { min: number; max: number };
+  /** The draws before this one, latest first, with their balls lowest first. */
+  before: { id: number; number: number; void: boolean; numbers: number[] }[];
+  user: { balance: number } | null;
+  bets: BingoBet[];
+  /** Bets on the draw before this one. */
+  lastBets: BingoBet[];
+};
+
+export async function buildBingo(db: Queries, user: { id: number; balance: number } | null, now: number): Promise<BingoRoom> {
+  const id = bingoIdAt(now);
+  const house = await getHouse(db);
+  const rules = await getBingoRules(db);
+  const ids = Array.from({ length: SHOWN_BEFORE + 1 }, (_, i) => id - i);
+  const draws = await getBingos(db, ids);
+  const voids = await voidDraws(db, ids);
+  const draw = draws.get(id)!;
+  const schedule = bingoSchedule(id);
+  return {
+    ...schedule,
+    now,
+    id,
+    number: bingoNumber(id),
+    pays: draw.pays,
+    hash: draw.hash,
+    result: now >= schedule.startsAt && !voids.has(id) ? draw.numbers : null,
+    settled: now >= schedule.settlesAt,
+    void: voids.has(id),
+    betting: house.betting && rules.open,
+    stakes: { min: house.minStake, max: rules.maxStake },
+    before: ids.slice(1).map((id) => ({
+      id, number: bingoNumber(id), void: voids.has(id), numbers: draws.get(id)!.numbers.toSorted((a, b) => a - b),
+    })),
+    user: user && { balance: user.balance },
+    bets: user ? await bingoBets(db, user.id, id) : [],
+    lastBets: user ? await bingoBets(db, user.id, id - 1) : [],
   };
 }

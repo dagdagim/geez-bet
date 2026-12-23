@@ -17,6 +17,15 @@ export function SpotChip({ spot }: { spot: Spot }) {
 
 /** What a bet is on: the dogs or horses, or the numbers with the ones that came up marked. */
 export function BetPick({ bet }: { bet: Bet }) {
+  if (bet.type === 'BINGO') {
+    return (
+      <span className="bet-pick">
+        <span className="bet-type">Bingo</span>
+        <strong>Card {bet.card}</strong>
+        {bet.lines !== null && <span>{bet.lines === 1 ? '1 line' : `${bet.lines} lines`}</span>}
+      </span>
+    );
+  }
   if (bet.type === 'SPIN') {
     return (
       <span className="bet-pick">
@@ -46,7 +55,7 @@ export function BetPick({ bet }: { bet: Bet }) {
 }
 
 /** Such as “10.00 at 4.50”. Keno has no single odds. */
-export const stakeOf = (bet: Bet) => (bet.type === 'KENO' ? credits(bet.stake) : `${credits(bet.stake)} at ${decimal(bet.odds)}`);
+export const stakeOf = (bet: Bet) => (bet.type === 'KENO' || bet.type === 'BINGO' ? credits(bet.stake) : `${credits(bet.stake)} at ${decimal(bet.odds)}`);
 
 /** Such as “84.00”, or “up to 655.00” for Keno, which also pays less for fewer numbers. */
-export const couldWin = (bet: Bet) => `${bet.type === 'KENO' && bet.picks.length > 2 ? 'up to ' : ''}${credits(payout(bet.stake, bet.odds))}`;
+export const couldWin = (bet: Bet) => `${(bet.type === 'KENO' && bet.picks.length > 2) || bet.type === 'BINGO' ? 'up to ' : ''}${credits(payout(bet.stake, bet.odds))}`;

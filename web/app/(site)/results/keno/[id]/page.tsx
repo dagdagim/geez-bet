@@ -8,10 +8,11 @@ import { raceTime } from '@/lib/format';
 import { getDraw, voidDraws } from '@/lib/keno';
 import { drawNumber, drawSchedule } from '@/lib/keno-rules';
 import { isSpin } from '@/lib/spin-rules';
+import { isBingo } from '@/lib/bingo-rules';
 
 type Props = { params: Promise<{ id: string }> };
 
-const isDrawId = (id: string) => /^\d{1,10}$/.test(id) && !isSpin(Number(id)); // spins share the numbering
+const isDrawId = (id: string) => /^\d{1,10}$/.test(id) && !isSpin(Number(id)) && !isBingo(Number(id)); // spins and Bingo share the numbering
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;

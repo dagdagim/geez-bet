@@ -11,7 +11,7 @@ import { requirePlayer } from '@/lib/session';
 import type { Selection } from '@/lib/sports';
 import { showRequest } from '@/lib/telegram';
 import { isSpot, type Spot } from '@/lib/spin-rules';
-import { cancelTicket, findTicket, payTicket, sellKeno, sellSpin, sellTicket, type Ticket } from '@/lib/tickets';
+import { cancelTicket, findTicket, payTicket, sellBingo, sellKeno, sellSpin, sellTicket, type Ticket } from '@/lib/tickets';
 
 export type TicketReply = { ticket?: Ticket; error?: string };
 
@@ -61,6 +61,14 @@ export async function sellSpots(spinId: number, lines: { spot: Spot; stake: stri
       return { spot, stake: readStake(stake) };
     });
     return sellSpin(db, userId, Number(spinId), bets, Date.now());
+  });
+}
+
+/** The same for Bingo: each line is a card by its number. */
+export async function sellCards(drawId: number, lines: { card: number; stake: string }[]) {
+  return reply((db, userId) => {
+    const bets = lines.map(({ card, stake }) => ({ card: Number(card), stake: readStake(stake) }));
+    return sellBingo(db, userId, Number(drawId), bets, Date.now());
   });
 }
 

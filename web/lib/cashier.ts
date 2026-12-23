@@ -5,17 +5,18 @@ import type { CreditKind } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
 import { localTime, startOfDay, zoneOffset } from './format.ts';
 import { rightsOf } from './game-access.ts';
+import { FIRST_BINGO } from './bingo-rules.ts';
 import { FIRST_SPIN } from './spin-rules.ts';
 import { SPORTS } from './sports.ts';
 import { eventName, readTickets, TICKETS, type Ticket } from './tickets.ts';
 
 /** What a ticket was for. */
-export type Kind = 'dogs' | 'horses' | 'motorbikes' | 'cars' | 'keno' | 'spin';
-export const KINDS: Kind[] = ['dogs', 'horses', 'motorbikes', 'cars', 'keno', 'spin'];
+export type Kind = 'dogs' | 'horses' | 'motorbikes' | 'cars' | 'keno' | 'spin' | 'bingo';
+export const KINDS: Kind[] = ['dogs', 'horses', 'motorbikes', 'cars', 'keno', 'spin', 'bingo'];
 export const KIND_NAME: Record<Kind, string> = {
-  dogs: 'Dog racing', horses: 'Horse racing', motorbikes: 'Motorbike racing', cars: 'Car racing', keno: 'Keno', spin: 'Spin',
+  dogs: 'Dog racing', horses: 'Horse racing', motorbikes: 'Motorbike racing', cars: 'Car racing', keno: 'Keno', spin: 'Spin', bingo: 'Bingo',
 };
-const KIND = `CASE WHEN tickets.draw_id >= ${FIRST_SPIN} THEN 'spin' WHEN tickets.draw_id IS NOT NULL THEN 'keno'
+const KIND = `CASE WHEN tickets.draw_id >= ${FIRST_BINGO} THEN 'bingo' WHEN tickets.draw_id >= ${FIRST_SPIN} THEN 'spin' WHEN tickets.draw_id IS NOT NULL THEN 'keno'
   WHEN tickets.race_id >= ${SPORTS.cars.firstId} THEN 'cars' WHEN tickets.race_id >= ${SPORTS.motorbikes.firstId} THEN 'motorbikes'
   WHEN tickets.race_id >= ${SPORTS.horses.firstId} THEN 'horses' ELSE 'dogs' END`;
 export const isKind = (kind: unknown): kind is Kind => KINDS.includes(kind as Kind);

@@ -1,3 +1,5 @@
+import { getBingoRules, getBingos, type BingoDraw } from './bingo.ts';
+import { bingoIdAt, bingoSchedule, FIRST_BINGO, isBingo, isCard, cardOf, lastBingo, linesDone, paysFor } from './bingo-rules.ts';
 import { byTicket, logCredits } from './credit-log.ts';
 import { raceSecret, type Db, type Queries } from './db.ts';
 import { credits } from './format.ts';
@@ -41,7 +43,18 @@ export type SpinBet = AnyBet & {
   /** Where the ball stopped. Null until the bet is finished. */
   number: number | null;
 };
-export type Bet = RaceBet | KenoBet | SpinBet;
+export type BingoBet = AnyBet & {
+  type: 'BINGO';
+  drawId: number;
+  /** The card's number, and its 25 squares row by row with 0 for the free middle. */
+  card: number;
+  grid: number[];
+  /** Lines completed. Null until the bet is finished. */
+  lines: number | null;
+  /** Odds in hundredths by lines completed. See bingoPays. */
+  pays: number[];
+};
+export type Bet = RaceBet | KenoBet | SpinBet | BingoBet;
 
 export class BetError extends Error {}
 
@@ -171,10 +184,51 @@ export async function recordSpin(
   }
 }
 
-/** Keno draws and spins by their ids, each from its own kind. */
-async function drawsAndSpins(db: Queries, ids: number[]) {
-  return { draws: await getDraws(db, ids.filter((id) => !isSpin(id))), spins: await getSpins(db, ids.filter(isSpin)) };
+export type BingoLine = { card: number; stake: number };
+
+/** The same for Bingo. Each line is one card. */
+export async function checkBingo(db: Queries, drawId: number, lines: BingoLine[], now: number) {
+  const house = await getHouse(db);
+  const rules = await getBingoRules(db);
+  if (drawId !== bingoIdAt(now) || now >= bingoSchedule(drawId).closesAt) throw new BetError('Betting has closed for this draw.');
+  if (!house.betting || !rules.open) throw new BetError('Betting is switched off at the moment.');
+  if ((await voidDraws(db, [drawId])).has(drawId)) throw new BetError('This draw is void.');
+  if (new Set(lines.map((line) => line.card)).size < lines.length) throw new BetError('Each card can only be on a ticket once.');
+  const draw = (await getBingos(db, [drawId])).get(drawId)!;
+  return {
+    draw,
+    lines: lines.map(({ card, stake }) => {
+      if (!isCard(card)) throw new BetError('Pick a card from 1 to 1000.');
+      if (!Number.isSafeInteger(stake) || stake < house.minStake || stake > rules.maxStake) {
+        throw new BetError(`Stake must be between ${credits(house.minStake)} and ${credits(rules.maxStake)}.`);
+      }
+      return { picks: [card, ...cardOf(card)], stake, odds: draw.pays.at(-1)! };
+    }),
+  };
 }
+
+export async function recordBingo(
+  db: Queries, userId: number, drawId: number, ticketId: number, now: number, lines: { picks: number[]; stake: number; odds: number }[],
+) {
+  for (const { picks, stake, odds } of lines) {
+    await db.run(
+      `INSERT INTO bets (user_id, draw_id, type, picks, stake, odds, placed_at, ticket_id)
+       VALUES ($1, $2, 'BINGO', $3, $4, $5, $6, $7)`,
+      userId, drawId, picks, stake, odds, now, ticketId,
+    );
+  }
+}
+
+/** Keno draws, spins and Bingo draws by their ids, each from its own kind. */
+async function drawsAndSpins(db: Queries, ids: number[]) {
+  return {
+    draws: await getDraws(db, ids.filter((id) => !isSpin(id) && !isBingo(id))),
+    spins: await getSpins(db, ids.filter(isSpin)),
+    bingos: await getBingos(db, ids.filter(isBingo)),
+  };
+}
+
+const bingoOdds = (draw: BingoDraw, picks: number[]) => paysFor(draw.pays, linesDone(picks.slice(1), draw.numbers).length);
 
 const kenoOdds = (draw: Draw, picks: number[]) => draw.pays[picks.length][hitsOf(picks, draw.numbers).length];
 
@@ -208,18 +262,20 @@ export async function settleBets(db: Db, now: number, userId: number | null = nu
   const due = (db: Queries) => db.all(
     `SELECT * FROM bets WHERE status = 'OPEN'
      AND (EXISTS (SELECT 1 FROM unnest($1::bigint[], $2::bigint[]) AS done(first, last) WHERE race_id BETWEEN first AND last)
-       OR draw_id <= $3 OR draw_id BETWEEN $5 AND $6)
+       OR draw_id <= $3 OR draw_id BETWEEN $5 AND $6 OR draw_id BETWEEN $7 AND $8)
      AND ($4::bigint IS NULL OR user_id = $4) ORDER BY id`,
     finished.map(([first]) => first), finished.map(([, last]) => last), lastDrawn(now), userId, FIRST_SPIN, lastSpun(now),
+    FIRST_BINGO, lastBingo(now),
   );
   if ((await due(db)).length === 0) return;
   await db.transaction(async (db) => {
     // Read again inside the transaction, in case another request has just paid them.
     const bets = await due(db);
     const races = await getRaces(db, idsIn(bets, 'race_id'));
-    const { draws, spins } = await drawsAndSpins(db, idsIn(bets, 'draw_id'));
+    const { draws, spins, bingos } = await drawsAndSpins(db, idsIn(bets, 'draw_id'));
     /** What a bet pays, as odds in hundredths. */
     const earned = (bet: Record<string, unknown>) => {
+      if (bet.type === 'BINGO') return bingoOdds(bingos.get(Number(bet.draw_id))!, bet.picks as number[]);
       if (bet.type === 'KENO') return kenoOdds(draws.get(Number(bet.draw_id))!, bet.picks as number[]);
       if (bet.type === 'SPIN') return (bet.picks as number[]).includes(spins.get(Number(bet.draw_id))!.number) ? Number(bet.odds) : 0;
       return isWinner(selectionOf(bet), races.get(Number(bet.race_id))!.result.order) ? Number(bet.odds) : 0;
@@ -272,12 +328,17 @@ export const spinBets = async (db: Queries, userId: number, spinId: number) =>
     db, await db.all('SELECT * FROM bets WHERE user_id = $1 AND draw_id = $2 ORDER BY id DESC', userId, spinId),
   )) as SpinBet[];
 
+export const bingoBets = async (db: Queries, userId: number, drawId: number) =>
+  (await readBets(
+    db, await db.all('SELECT * FROM bets WHERE user_id = $1 AND draw_id = $2 ORDER BY id DESC', userId, drawId),
+  )) as BingoBet[];
+
 /** Turns rows of the bets table into bets with the runners' names, or with the numbers that came up. */
 export async function readBets(db: Queries, rows: Record<string, unknown>[]): Promise<Bet[]> {
   if (rows.length === 0) return [];
   const raceIds = idsIn(rows, 'race_id');
   const races = raceIds.length > 0 ? await getRaces(db, raceIds) : new Map<number, Race>();
-  const { draws, spins } = await drawsAndSpins(db, idsIn(rows, 'draw_id'));
+  const { draws, spins, bingos } = await drawsAndSpins(db, idsIn(rows, 'draw_id'));
   return rows.map((row): Bet => {
     const common = {
       id: Number(row.id),
@@ -287,6 +348,15 @@ export async function readBets(db: Queries, rows: Record<string, unknown>[]): Pr
       paid: Number(row.paid),
       placedAt: Number(row.placed_at),
     };
+    if (row.type === 'BINGO') {
+      const draw = bingos.get(Number(row.draw_id))!;
+      const [card, ...grid] = row.picks as number[];
+      const finished = common.status === 'WON' || common.status === 'LOST';
+      return {
+        ...common, type: 'BINGO', drawId: draw.id, card, grid,
+        lines: finished ? linesDone(grid, draw.numbers).length : null, pays: draw.pays,
+      };
+    }
     if (row.type === 'SPIN') {
       const spin: Spin = spins.get(Number(row.draw_id))!;
       const picks = row.picks as number[];

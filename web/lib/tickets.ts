@@ -2,9 +2,11 @@
 // winnings go into it when the race or draw ends. The customer is paid in cash at that place, once per ticket.
 import { randomInt } from 'node:crypto';
 import {
-  BetError, checkBets, checkKeno, checkSpin, keepRace, openBets, readBets, recordBets, recordKeno, recordSpin, refund, settleBets,
-  type Bet, type KenoBet, type KenoLine, type RaceBet, type SpinBet, type SpinLine,
+  BetError, checkBets, checkBingo, checkKeno, checkSpin, keepRace, openBets, readBets, recordBets, recordBingo, recordKeno, recordSpin,
+  refund, settleBets, type Bet, type BingoLine, type KenoBet, type KenoLine, type RaceBet, type SpinBet, type SpinLine,
 } from './betting.ts';
+import { keepBingo } from './bingo.ts';
+import { bingoNumber, bingoSchedule, isBingo, mostBingo } from './bingo-rules.ts';
 import { logCredits } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
 import { localTime } from './format.ts';
@@ -22,7 +24,8 @@ import { isTicketCode } from './ticket-code.ts';
 /** The race, draw or spin a ticket is for, by name. */
 export function eventName(row: Record<string, unknown>) {
   const drawId = row.draw_id === null ? null : Number(row.draw_id);
-  return drawId === null ? raceName(Number(row.race_id)) : isSpin(drawId) ? `Spin ${spinNumber(drawId)}` : `Keno ${drawNumber(drawId)}`;
+  if (drawId === null) return raceName(Number(row.race_id));
+  return isBingo(drawId) ? `Bingo ${bingoNumber(drawId)}` : isSpin(drawId) ? `Spin ${spinNumber(drawId)}` : `Keno ${drawNumber(drawId)}`;
 }
 
 export const MAX_LINES = 8;
@@ -118,8 +121,22 @@ export async function sellSpin(db: Db, userId: number, spinId: number, lines: Sp
   return findTicket(db, userId, code, now);
 }
 
+export async function sellBingo(db: Db, userId: number, drawId: number, lines: BingoLine[], now: number) {
+  countLines(lines);
+  const code = await db.transaction(async (db) => {
+    await mustBeAllowed(db, userId, 'bingo');
+    const { draw, lines: bets } = await checkBingo(db, drawId, lines, now);
+    await keepBingo(db, draw);
+    const ticket = await makeTicket(db, userId, 'draw_id', drawId, bets, now);
+    await recordBingo(db, userId, drawId, ticket.id, now, bets);
+    return ticket.code;
+  });
+  return findTicket(db, userId, code, now);
+}
+
 /** When a ticket's race, draw or spin happens. */
-export const drawTimes = (drawId: number) => (isSpin(drawId) ? spinSchedule(drawId) : drawSchedule(drawId));
+export const drawTimes = (drawId: number) =>
+  isBingo(drawId) ? bingoSchedule(drawId) : isSpin(drawId) ? spinSchedule(drawId) : drawSchedule(drawId);
 
 /** One of this player's own tickets. Another place's ticket is refused, as the winnings went to their account. */
 export async function findTicket(db: Db, userId: number, code: string, now: number): Promise<Ticket> {
@@ -165,6 +182,7 @@ function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, close
     staked: bets.reduce((sum, bet) => sum + bet.stake, 0),
     most: drawId === null
       ? mostPaid(bets as RaceBet[])
+      : isBingo(drawId) ? mostBingo(bets.map((bet) => ({ top: payout(bet.stake, bet.odds) })))
       : (isSpin(drawId) ? mostSpin : mostKeno)((bets as (KenoBet | SpinBet)[]).map((bet) => ({ picks: bet.picks, top: payout(bet.stake, bet.odds) }))),
     state: state(),
     due,

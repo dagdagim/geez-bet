@@ -387,9 +387,83 @@ button.keno-cell:disabled { color: var(--muted); }
 .keno-side .ball-hit { background: var(--accent); color: var(--ink); }
 @keyframes keno-pop { from { transform: scale(0.6); opacity: 0.3; } }
 
+/* Bingo: a colour for each letter. */
+.bingo-B { --letter: #2f6fd6; --on: #fff; }
+.bingo-I { --letter: #d6453a; --on: #fff; }
+.bingo-N { --letter: #7b52d0; --on: #fff; }
+.bingo-G { --letter: #1f9a55; --on: #fff; }
+.bingo-O { --letter: #e6a600; --on: var(--ink); }
+.ball.bingo-ball-B, .ball.bingo-ball-I, .ball.bingo-ball-N, .ball.bingo-ball-G, .ball.bingo-ball-O { background: var(--letter); color: var(--on); }
+.bingo-ball-B { --letter: #2f6fd6; --on: #fff; }
+.bingo-ball-I { --letter: #d6453a; --on: #fff; }
+.bingo-ball-N { --letter: #7b52d0; --on: #fff; }
+.bingo-ball-G { --letter: #1f9a55; --on: #fff; }
+.bingo-ball-O { --letter: #e6a600; --on: var(--ink); }
+.bingo-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bingo-pick label { font-weight: 600; }
+.bingo-pick input { width: 112px; min-height: 44px; font-size: 20px; font-weight: 700; text-align: center; }
+.bingo-card { display: grid; gap: 8px; max-width: 420px; margin: 4px auto 14px; }
+.bingo-card-title { display: flex; justify-content: space-between; margin: 0; font: 700 20px/1.2 var(--font-display), sans-serif; }
+.bingo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.bingo-head {
+  display: grid; place-items: center; min-height: 40px; border-radius: var(--radius); background: var(--letter); color: var(--on);
+  font: 700 24px/1 var(--font-display), sans-serif;
+}
+.bingo-square {
+  display: grid; place-items: center; aspect-ratio: 1; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--sunken); font: 700 24px/1 var(--font-display), sans-serif; font-variant-numeric: tabular-nums;
+}
+.bingo-free { background: var(--accent); border-color: var(--accent-strong); font-size: 22px; }
+.bingo-hit { background: var(--night); border-color: var(--night); color: #fff; }
+.bingo-line { box-shadow: inset 0 0 0 3px var(--accent); }
+.bingo-hit.bingo-line { background: var(--good); border-color: var(--good); }
+.bingo-card-small { max-width: 220px; margin: 0; gap: 4px; }
+.bingo-card-small .bingo-card-title { font-size: 15px; }
+.bingo-card-small .bingo-grid { gap: 3px; }
+.bingo-card-small .bingo-head { min-height: 22px; font-size: 14px; }
+.bingo-card-small .bingo-square { font-size: 14px; }
+.bingo-pays { width: 100%; }
+.bingo-pays th, .bingo-pays td { padding: 8px 10px 8px 0; font-variant-numeric: tabular-nums; }
+.bingo-pays td strong { font-size: 18px; }
+.bingo-board { display: grid; gap: clamp(4px, 0.7vw, 8px); }
+.bingo-row { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: clamp(4px, 0.7vw, 8px); }
+.bingo-row .bingo-head { min-height: 0; aspect-ratio: 1; padding: 0; border-radius: 50%; font: 700 clamp(12px, 1.6vw, 22px)/1 var(--font-display), sans-serif; }
+.panel .bingo-board + h2 { margin: 26px 0 10px; }
+.bingo-board .bingo-ball {
+  display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; background: var(--sunken); color: var(--muted);
+  font: 700 clamp(13px, 1.6vw, 22px)/1 var(--font-display), sans-serif; font-variant-numeric: tabular-nums;
+}
+.bingo-board .bingo-drawn { background: var(--night); color: #fff; }
+.bingo-stage { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(280px, 30vw); gap: 16px 24px; padding: 16px 24px 24px; color: #fff; }
+.bingo-stage header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.bingo-stage .bingo-board { align-content: center; }
+.bingo-stage .bingo-board .bingo-ball { background: #22335a; color: #7f8fb2; font-size: clamp(14px, 2.4vw, 38px); }
+.bingo-stage .bingo-row .bingo-head { font-size: clamp(12px, 2.4vw, 38px); }
+.bingo-stage .bingo-board .bingo-drawn { background: var(--accent); color: var(--ink); }
+.bingo-stage .bingo-row:has(.bingo-B) .bingo-drawn { background: #2f6fd6; color: #fff; }
+.bingo-stage .bingo-row:has(.bingo-I) .bingo-drawn { background: #d6453a; color: #fff; }
+.bingo-stage .bingo-row:has(.bingo-N) .bingo-drawn { background: #7b52d0; color: #fff; }
+.bingo-stage .bingo-row:has(.bingo-G) .bingo-drawn { background: #1f9a55; color: #fff; }
+.bingo-stage .bingo-row:has(.bingo-O) .bingo-drawn { background: #e6a600; color: var(--ink); }
+.bingo-stage .bingo-new { animation: keno-pop 500ms ease-out; box-shadow: 0 0 0 4px #fff; }
+.bingo-side { display: grid; align-content: center; justify-items: center; gap: 20px; min-width: 0; }
+.bingo-called {
+  display: grid; place-items: center; align-content: center; width: min(20vw, 270px); aspect-ratio: 1; margin: 0; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff8, transparent 55%), var(--letter); color: var(--on);
+  font: 700 min(10vw, 140px)/0.9 var(--font-display), sans-serif; animation: keno-pop 400ms ease-out;
+}
+.bingo-called span { font-size: 0.45em; }
+.bingo-stage-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.bingo-stage-cards li { display: grid; justify-items: center; gap: 6px; padding: 10px; border-radius: var(--radius); background: #22335a; }
+.bingo-stage-cards .stage-won { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
+.bingo-stage .bingo-card-small .bingo-square { background: #33446a; border-color: #33446a; color: #c9d3e8; }
+.bingo-stage .bingo-card-small .bingo-hit { background: #f2f5fb; color: var(--ink); }
+.bingo-stage .bingo-card-small .bingo-line { background: var(--accent); color: var(--ink); }
+.bingo-stage .bingo-card-small .bingo-free { background: var(--accent); color: var(--ink); }
+
 /* The cards that lead to the other games: small, side by side, the whole card pressable */
 .game-cards {
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(208px, 1fr); gap: 14px; margin-top: 24px; padding: 4px 2px 8px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 1fr); gap: 12px; margin-top: 24px; padding: 4px 2px 8px;
   overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: thin;
 }
 .game-card {
@@ -410,6 +484,7 @@ button.keno-cell:disabled { color: var(--muted); }
 .game-card-motorbikes { --from: #7a2420; }
 .game-card-cars { --from: #24406e; }
 .game-card-keno { --from: #4b3590; }
+.game-card-bingo { --from: #8a2a5c; }
 .game-art {
   position: absolute; top: 12px; right: -8px; z-index: -1; display: flex; gap: 6px; pointer-events: none;
   transition: transform 260ms ease;
@@ -423,6 +498,9 @@ button.keno-cell:disabled { color: var(--muted); }
 .game-card-cars .game-art { top: 28px; right: -10px; }
 .game-card-cars .game-art img { height: 54px; }
 .game-card-keno .game-art { top: 30px; right: 14px; }
+.game-card-bingo .game-art { top: 30px; right: 14px; }
+.game-card-bingo .game-ball { display: grid; align-content: center; background: radial-gradient(circle at 35% 30%, #fff8, transparent 55%), var(--letter); color: var(--on); line-height: 0.9; }
+.game-card-bingo .game-ball small { font-size: 11px; }
 .game-ball {
   display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--ink);
   font: 700 17px/1 var(--font-display), sans-serif; background: radial-gradient(circle at 35% 30%, #fff3b8, var(--accent) 45%, #d99a00);
@@ -550,6 +628,8 @@ span.spin-cell { cursor: default; }
   .paper-copy { font-weight: 700; border: 1px solid #000; }
   .paper-race { font-size: 14pt; font-weight: 700; }
   .paper-numbers { display: flex; flex-wrap: wrap; gap: 1mm 4mm; margin: 1mm 0; font-size: 16pt; font-weight: 700; }
+  .paper-bingo { display: grid; grid-template-columns: repeat(5, 1fr); margin: 1mm 0; border-top: 1px solid #000; border-left: 1px solid #000; }
+  .paper-bingo > * { padding: 0.6mm 0; border-right: 1px solid #000; border-bottom: 1px solid #000; text-align: center; font-size: 12pt; font-weight: 700; }
   .paper-row { display: flex; flex-wrap: wrap; column-gap: 3mm; white-space: nowrap; }
   .paper-row span:last-child { margin-left: auto; }
   .paper-total { padding-top: 1.5mm; border-top: 1px solid #000; font-size: 13pt; font-weight: 700; }
@@ -663,6 +743,10 @@ input[type='file']:not([type='checkbox']) { padding: 9px 12px; }
   /* The ticket comes right after the board, before what it pays. */
   .keno-room .room-main { display: contents; }
   .keno-room .room-main > :not(:first-child) { order: 1; }
+  .bingo-room .room-main { display: contents; }
+  .bingo-room .room-main > :not(:first-child) { order: 1; }
+  .bingo-stage { grid-template: auto auto auto / minmax(0, 1fr); align-content: center; gap: 28px; padding: 12px; overflow-y: auto; }
+  .bingo-called { width: 120px; font-size: 60px; }
   .keno-stage { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); padding: 12px; }
   .keno-side { min-height: 200px; gap: 12px; }
   .keno-ball { width: 120px; font-size: 76px; }
@@ -760,6 +844,7 @@ input[type='file']:not([type='checkbox']) { padding: 9px 12px; }
 .cash-dot-cars { --dot: #3567b8; }
 .cash-dot-keno { --dot: #7552d0; }
 .cash-dot-spin { --dot: #128a8a; }
+.cash-dot-bingo { --dot: #b8336a; }
 .cash-empty th, .cash-empty td { color: var(--muted); }
 .cash-empty th { font-weight: 500; }
 .cash-empty strong { font-weight: 400; }

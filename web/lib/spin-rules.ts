@@ -1,5 +1,6 @@
 // Spin: a roulette wheel with one green zero and 36 red and black numbers. A spin every 3 minutes.
 // No database and no server code here, so the browser can use it too.
+import { FIRST_BINGO } from './bingo-rules.ts';
 import type { Schedule } from './racing.ts';
 
 /** The pockets in the order they go round the wheel, clockwise from zero. */
@@ -23,7 +24,7 @@ const CLOSING = 4_000;
 export const SPINNING = 14_000;
 
 export const spinIdAt = (now: number) => FIRST_SPIN + Math.floor(now / CYCLE);
-export const isSpin = (drawId: number) => drawId >= FIRST_SPIN;
+export const isSpin = (drawId: number) => drawId >= FIRST_SPIN && drawId < FIRST_BINGO;
 
 export function spinSchedule(id: number): Schedule {
   const opensAt = (id - FIRST_SPIN) * CYCLE;

@@ -1,4 +1,5 @@
 import { barcode } from '@/lib/barcode';
+import { LETTERS, TIER_NAME } from '@/lib/bingo-rules';
 import { BET_TYPE, credits, decimal } from '@/lib/format';
 import { payout } from '@/lib/payout';
 import { spotName } from '@/lib/spin-rules';
@@ -24,7 +25,20 @@ export function TicketPaper({ ticket, copy, width }: { ticket: Ticket; copy: boo
       <p className="paper-race">{ticket.event}</p>
       <p>{ticket.starts}</p>
       <ul>
-        {ticket.bets.map((bet) => (bet.type === 'SPIN' ? (
+        {ticket.bets.map((bet) => (bet.type === 'BINGO' ? (
+          <li key={bet.id}>
+            <strong>Card {bet.card}, {credits(bet.stake)} birr</strong>
+            <div className="paper-bingo">
+              {LETTERS.map((letter) => <b key={letter}>{letter}</b>)}
+              {bet.grid.map((n, i) => <span key={i}>{n === 0 ? '*' : n}</span>)}
+            </div>
+            {bet.pays.flatMap((odds, tier) => (odds > 0 ? [{ odds, tier }] : [])).reverse().map(({ odds, tier }) => (
+              <div key={tier} className="paper-row">
+                <span>{TIER_NAME[tier]}</span><span>wins {credits(payout(bet.stake, odds))} birr</span>
+              </div>
+            ))}
+          </li>
+        ) : bet.type === 'SPIN' ? (
           <li key={bet.id}>
             <strong>{bet.spot.startsWith('N') ? 'Number ' : ''}{spotName(bet.spot)}</strong>
             <div className="paper-row">
@@ -60,7 +74,7 @@ export function TicketPaper({ ticket, copy, width }: { ticket: Ticket; copy: boo
       <p className="paper-row paper-total"><span>Total stake</span><span>{credits(ticket.staked)} birr</span></p>
       {ticket.most !== null && (
         <p className="paper-row">
-          <span>{ticket.bets.length > 1 || ticket.bets[0].type === 'KENO' ? 'Most you can win' : 'You can win'}</span>
+          <span>{ticket.bets.length > 1 || ticket.bets[0].type === 'KENO' || ticket.bets[0].type === 'BINGO' ? 'Most you can win' : 'You can win'}</span>
           <span>{credits(ticket.most)} birr</span>
         </p>
       )}

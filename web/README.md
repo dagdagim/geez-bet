@@ -1,7 +1,7 @@
 # GreyHouse
 
-Greyhound races, horse races, motorbike and car races, Keno and a Spin wheel for betting places. A dog race runs every 4½ minutes, with 4 minutes of
-betting, and a horse, motorbike or car race about every 2 minutes, unless an admin changes the timing, and there is a Keno draw and a spin every 3 minutes. The races are made up by the site:
+Greyhound races, horse races, motorbike and car races, Keno, a Spin wheel and Bingo for betting places. A dog race runs every 4½ minutes, with 4 minutes of
+betting, and a horse, motorbike or car race about every 2 minutes, unless an admin changes the timing, and there is a Keno draw and a spin every 3 minutes and a Bingo draw every 4. The races are made up by the site:
 nobody bets on a real race.
 
 - **Admin** (`/admin`) controls everything: races, timing, odds, dogs, accounts, balances, bets, settings, and a log of
@@ -11,8 +11,8 @@ nobody bets on a real race.
   and the player hands over the cash.
 - **Anyone else** who opens the site gets the odds and the races, for a TV on the wall.
 
-Dog races are at `/`, horse races at `/horses`, motorbike races at `/motorbikes`, car races at `/cars`, Keno at `/keno` and
-Spin at `/spin`. Small cards at the bottom of each game lead to the
+Dog races are at `/`, horse races at `/horses`, motorbike races at `/motorbikes`, car races at `/cars`, Keno at `/keno`,
+Spin at `/spin` and Bingo at `/bingo`. Small cards at the bottom of each game lead to the
 others.
 
 The bets on a race are the usual ones at a real track. Six dogs run in a dog race, and six horses in a horse race (races before the change had eight).
@@ -39,7 +39,15 @@ stake; red or black, odd or even pay 2 times, and a dozen (1 to 12, 13 to 24, 25
 but a bet on zero. Betting is open for 2½ minutes, then the ball is spun. On the admin Spin page an admin sets the
 largest stake, switches betting off, and can make a spin void.
 
-**Asking for a game**: every place can sell dog races. Horse, motorbike and car races, Keno and Spin each need the admin's
+**Bingo** (`/bingo`): 35 balls are drawn from 75 (B 1 to 15, I, N, G, then O 61 to 75). A ticket holds up to 8 numbered
+cards, 1 to 1000; card 57 is the same card everywhere, so a customer can ask for theirs. A card pays by how many lines it
+completes with the balls: rows, columns and the two diagonals, with the free middle square counting as drawn. With the
+house's share at 15%, one line pays 2 times the stake, two 5.4, three 20 and four or more 105. About 1 card in 4 wins.
+Betting is open for nearly 3 minutes, then the balls are called “B 12” and so on, in Amharic. On the admin Bingo page an
+admin sets the house's share and the largest stake, switches betting off, and can make a draw void. The results page
+checks any card against any finished draw.
+
+**Asking for a game**: every place can sell dog races. Horse, motorbike and car races, Keno, Spin and Bingo each need the admin's
 approval. A place asks on that game's page, and the admin approves or refuses on the admin Requests page, on the place's
 account page, or in the Telegram group. An admin can stop a game for a place later; tickets it has sold are still paid.
 
@@ -153,7 +161,8 @@ Vercel's free plan is for personal, non-commercial sites only.
 - `lib/keno-rules.ts`, `lib/keno.ts`: when Keno draws are, what they pay, and their numbers
 - `lib/spin-rules.ts`, `lib/spin.ts`: when spins are, what they pay, and their numbers
 - `lib/spin-view.ts`, `lib/spin-sound.ts`: the wheel and ball, and their sound
-- `lib/games.ts`, `lib/game-access.ts`: which places may sell horse, motorbike and car races, Keno and Spin
+- `lib/bingo-rules.ts`, `lib/bingo.ts`, `lib/bingo-sound.ts`: Bingo's cards, lines, exact odds, draws and caller
+- `lib/games.ts`, `lib/game-access.ts`: which places may sell horse, motorbike and car races, Keno, Spin and Bingo
 - `lib/betting.ts`: checking bets, payouts and refunds
 - `lib/house.ts`: stake limits and the other settings
 - `lib/read-barcode.ts`: reading a barcode with a phone's camera, using [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
@@ -223,6 +232,8 @@ python keno_voice_am.py ../public/keno/numbers-am.mp3 ../lib/keno-clips-am.json 
 - The Spin wheel was modelled and rendered for this site in Blender: in `art/`, run `wheel.py both`. It renders
   `render/wheel-bowl.png` and `wheel-rotor.png`, kept as WebP in `public/spin`; the rotor turns on top of the bowl in the browser. The sound of
   the ball is made in the browser, and the Keno caller's voice calls the number.
+- The Bingo caller is the Amharic Keno caller: her numbers, with the letters and the opening and closing lines recorded
+  in the same voice by `art/bingo_voice_am.py`, kept in `public/bingo`.
 - The commentator and the English Keno caller are a synthetic voice, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0).
 - The Amharic Keno caller is a synthetic voice too: OmniVoice Amharic (Apache 2.0) with the Higgs Audio v2 tokenizer.
   Built with Higgs Materials licensed from Boson AI USA, Inc., Copyright Boson AI USA, Inc., All Rights Reserved and Meta Llama 3 licensed under the Meta Llama 3 Community License, Copyright Meta Platforms, Inc., All Rights Reserved. Keep this credit in the site footer.

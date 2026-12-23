@@ -300,6 +300,16 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
   // Money the admin adds for a player who asks by phone: accepted at once, with no transaction ID or screenshot.
   `ALTER TABLE deposits ADD COLUMN added_by bigint REFERENCES users, DROP CONSTRAINT IF EXISTS deposits_check,
      ADD CONSTRAINT deposits_proof CHECK (reference IS NOT NULL OR screenshot IS NOT NULL OR added_by IS NOT NULL)`,
+  `
+  -- Bingo: its draws are kept with Keno's and Spin's, and a bet keeps its card's number and squares. Asked for like Keno.
+  ALTER TABLE bets DROP CONSTRAINT bets_type_check, DROP CONSTRAINT bets_draw_check,
+    ADD CONSTRAINT bets_type_check
+      CHECK (type IN ('WIN', 'PLACE', 'SHOW', 'QUINELLA', 'EXACTA', 'TRIFECTA', 'KENO', 'SPIN', 'BINGO')),
+    ADD CONSTRAINT bets_draw_check CHECK ((type IN ('KENO', 'SPIN', 'BINGO')) = (draw_id IS NOT NULL)
+      AND (type IN ('KENO', 'SPIN', 'BINGO')) = (picks IS NOT NULL) AND (type IN ('KENO', 'SPIN', 'BINGO')) = (first IS NULL));
+  ALTER TABLE game_access DROP CONSTRAINT game_access_game_check,
+    ADD CONSTRAINT game_access_game_check CHECK (game IN ('horses', 'keno', 'spin', 'bingo', 'motorbikes', 'cars'));
+  `,
 ];
 
 const queries = ({ query }: Connection): Queries => ({

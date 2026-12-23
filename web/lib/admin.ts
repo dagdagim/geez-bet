@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { createUser, isUsername, resetPassword, type Role } from './accounts.ts';
 import { getRace, isVoid, keepRace, openBets, readBets, refund, settleBets, type Bet } from './betting.ts';
+import { getBingo, getBingoRules, keepBingo, saveBingoRules, type BingoRules } from './bingo.ts';
+import { bingoIdAt, bingoNumber, bingoSchedule } from './bingo-rules.ts';
 import { logCredits } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
 import { CREDITS_PER_BIRR, isUsed, PROMOTION_CREDITS_PER_BIRR, readReference } from './deposits.ts';
@@ -225,6 +227,59 @@ export async function setSpin(db: Db, admin: Admin, now: number, rules: SpinRule
     if (before.open === open && before.maxStake === maxStake) throw new AdminError('Nothing has changed.');
     await saveSpinRules(db, { open, maxStake });
     return `Set Spin to ${open ? 'on' : 'off'} and the largest stake to ${credits(maxStake)}.`;
+  });
+}
+
+// ------------------------------------------------------------------ bingo
+
+/** The Bingo draw on now with what has been bet on it, and what Bingo has earned. The balls are left out, for admins too. */
+export async function bingoBook(db: Db, now: number) {
+  await settleBets(db, now);
+  const id = bingoIdAt(now);
+  const bets = (await db.get(
+    "SELECT count(*) AS bets, coalesce(sum(stake), 0) AS staked FROM bets WHERE draw_id = $1 AND status <> 'VOID'", id,
+  ))!;
+  const money = async (since: number) => readMoney(
+    (await db.get(`SELECT ${MONEY} FROM bets WHERE type = 'BINGO' AND status IN ('WON', 'LOST') AND placed_at >= $1`, since))!,
+  );
+  return {
+    id,
+    number: bingoNumber(id),
+    schedule: bingoSchedule(id),
+    void: (await voidDraws(db, [id])).has(id),
+    bets: Number(bets.bets),
+    staked: Number(bets.staked),
+    today: await money(startOfDay(now)),
+    all: await money(0),
+  };
+}
+
+/** Cancels the Bingo draw on now and returns every stake. Not possible once bets have been paid. */
+export async function voidBingo(db: Db, admin: Admin, now: number, drawId: number) {
+  return act(db, admin, now, async (db) => {
+    if (drawId !== bingoIdAt(now) || now >= bingoSchedule(drawId).settlesAt) {
+      throw new AdminError('That draw has already finished, so it can’t be made void.');
+    }
+    if ((await voidDraws(db, [drawId])).has(drawId)) throw new AdminError('That draw is already void.');
+    await keepBingo(db, await getBingo(db, drawId));
+    await db.run('UPDATE draws SET void = true WHERE id = $1', drawId);
+    const bets = await openBets(db, 'draw_id', drawId);
+    const total = await refund(db, bets, now, `Bingo ${bingoNumber(drawId)} made void`);
+    return `Made Bingo draw ${bingoNumber(drawId)} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
+  });
+}
+
+export async function setBingo(db: Db, admin: Admin, now: number, rules: BingoRules) {
+  const { open, share, maxStake } = rules;
+  if (!Number.isFinite(share) || share < 5 || share > 50) throw new AdminError('The house’s share must be from 5 to 50 percent.');
+  if (!Number.isSafeInteger(maxStake) || maxStake > 99_999_999) throw new AdminError('Enter the largest stake as a number, such as 100.');
+  return act(db, admin, now, async (db) => {
+    if (maxStake < (await getHouse(db)).minStake) throw new AdminError('The largest stake can’t be below the smallest one on the Settings page.');
+    const before = await getBingoRules(db);
+    if (before.open === open && before.share === share && before.maxStake === maxStake) throw new AdminError('Nothing has changed.');
+    await keepBingo(db, await getBingo(db, bingoIdAt(now))); // what it pays never changes while people are betting on it
+    await saveBingoRules(db, { open, share, maxStake });
+    return `Set Bingo to ${open ? 'on' : 'off'}, the house’s share to ${share}% and the largest stake to ${credits(maxStake)}.`;
   });
 }
 

@@ -5,6 +5,7 @@ import { BetList } from '@/components/BetList';
 import { listBets } from '@/lib/betting';
 import { getDb } from '@/lib/db';
 import { credits, raceTime } from '@/lib/format';
+import { bingoNumber, bingoSchedule } from '@/lib/bingo-rules';
 import { drawNumber, drawSchedule } from '@/lib/keno-rules';
 import { spinNumber, spinSchedule } from '@/lib/spin-rules';
 import { schedulesOf } from '@/lib/schedule';
@@ -39,7 +40,9 @@ export default async function BetsPage() {
           <BetList
             bets={bets}
             label={(bet) => {
-              const [name, at, page] = bet.type === 'KENO'
+              const [name, at, page] = bet.type === 'BINGO'
+                ? [`Bingo ${bingoNumber(bet.drawId)}`, bingoSchedule(bet.drawId), `/results/bingo/${bet.drawId}`]
+                : bet.type === 'KENO'
                 ? [`Keno ${drawNumber(bet.drawId)}`, drawSchedule(bet.drawId), `/results/keno/${bet.drawId}`]
                 : bet.type === 'SPIN'
                   ? [`Spin ${spinNumber(bet.drawId)}`, spinSchedule(bet.drawId), `/results/spin/${bet.drawId}`]

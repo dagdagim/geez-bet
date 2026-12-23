@@ -7,7 +7,7 @@ import type { FormState } from '@/app/actions';
 import type { Role } from '@/lib/accounts';
 import {
   acceptDeposit, addAccount, addPayAccount, addPhonePayment, idOfName, editPayAccount, removePayAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveAnimal, setBlocked, setHouse, setKeno,
-  setAccess, setPaused, setRole, setRules, setSpin, voidBet, voidDraw, voidRace, voidSpin,
+  setAccess, setBingo, setPaused, setRole, setRules, setSpin, voidBet, voidBingo, voidDraw, voidRace, voidSpin,
 } from '@/lib/admin';
 import { getDb, type Db } from '@/lib/db';
 import { isGame } from '@/lib/games';
@@ -61,6 +61,16 @@ export async function cancelDraw(_: FormState, form: FormData) {
 export async function saveKeno(_: FormState, form: FormData) {
   return run((db, admin, now) =>
     setKeno(db, admin, now, { open: form.get('open') === 'on', share: number(form, 'share'), maxStake: money(form, 'maxStake') }),
+  );
+}
+
+export async function cancelBingo(_: FormState, form: FormData) {
+  return run((db, admin, now) => voidBingo(db, admin, now, id(form)));
+}
+
+export async function saveBingo(_: FormState, form: FormData) {
+  return run((db, admin, now) =>
+    setBingo(db, admin, now, { open: form.get('open') === 'on', share: number(form, 'share'), maxStake: money(form, 'maxStake') }),
   );
 }
 
