@@ -4,6 +4,7 @@ import { BetError, settleBets } from './betting.ts';
 import type { CreditKind } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
 import { localTime, startOfDay, zoneOffset } from './format.ts';
+import { rightsOf } from './game-access.ts';
 import { FIRST_SPIN } from './spin-rules.ts';
 import { SPORTS } from './sports.ts';
 import { eventName, readTickets, TICKETS, type Ticket } from './tickets.ts';
@@ -18,6 +19,12 @@ const KIND = `CASE WHEN tickets.draw_id >= ${FIRST_SPIN} THEN 'spin' WHEN ticket
   WHEN tickets.race_id >= ${SPORTS.cars.firstId} THEN 'cars' WHEN tickets.race_id >= ${SPORTS.motorbikes.firstId} THEN 'motorbikes'
   WHEN tickets.race_id >= ${SPORTS.horses.firstId} THEN 'horses' ELSE 'dogs' END`;
 export const isKind = (kind: unknown): kind is Kind => KINDS.includes(kind as Kind);
+
+/** The games a place sells: dog racing, which needs nobody's leave, and each game the admin has approved for it. */
+export async function gamesOf(db: Queries, userId: number): Promise<Kind[]> {
+  const rights = await rightsOf(db, userId);
+  return KINDS.filter((kind) => kind === 'dogs' || rights[kind] === 'ALLOWED');
+}
 
 /** Cash in and out. `net` is what should be in the drawer: what came in, less what went out. */
 export type Cash = { tickets: number; taken: number; paid: number; net: number };

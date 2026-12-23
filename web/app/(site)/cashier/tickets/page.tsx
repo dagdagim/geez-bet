@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CashierTabs } from '@/components/CashierTabs';
 import { groupCode } from '@/components/TicketPaper';
-import { cashierState, isKind, KIND_NAME, KINDS, ticketsToday, type Kind } from '@/lib/cashier';
+import { cashierState, gamesOf, isKind, KIND_NAME, ticketsToday, type Kind } from '@/lib/cashier';
 import { getDb } from '@/lib/db';
 import { credits } from '@/lib/format';
 import { requirePlayer } from '@/lib/session';
@@ -14,8 +14,10 @@ const LOOK: Record<string, string> = { 'Win, not cashed out': 'status status-won
 export default async function CashierTicketsPage({ searchParams }: { searchParams: Promise<{ game?: string }> }) {
   const { id } = await requirePlayer();
   const asked = (await searchParams).game;
-  const kind: Kind = isKind(asked) ? asked : 'dogs';
-  const tickets = await ticketsToday(await getDb(), id, kind, Date.now());
+  const db = await getDb();
+  const kinds = await gamesOf(db, id);
+  const kind: Kind = isKind(asked) && kinds.includes(asked) ? asked : 'dogs';
+  const tickets = await ticketsToday(db, id, kind, Date.now());
   const states = tickets.map(cashierState);
   const count = (state: string) => states.filter((s) => s === state).length;
   const waiting = tickets.filter((t) => t.state === 'WON' || t.state === 'REFUND').reduce((sum, t) => sum + t.due, 0);
@@ -27,7 +29,7 @@ export default async function CashierTicketsPage({ searchParams }: { searchParam
         <p className="muted">Lost, won, and cashed out or not.</p>
       </div>
       <div className="switch" role="group" aria-label="Game">
-        {KINDS.map((key) => (
+        {kinds.map((key) => (
           <Link key={key} href={`/cashier/tickets?game=${key}`} className="switch-link" aria-current={key === kind ? 'page' : undefined}>
             {KIND_NAME[key]}
           </Link>

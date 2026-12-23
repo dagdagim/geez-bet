@@ -29,8 +29,8 @@ export function TicketTiles({ count }: { count: Count }) {
   );
 }
 
-/** The same, for each game. */
-export function TicketTable({ all, games }: { all: Count; games: Record<Kind, Count> }) {
+/** The same, for each game the place sells (`kinds`), and any other game it sold tickets on. */
+export function TicketTable({ all, games, kinds }: { all: Count; games: Record<Kind, Count>; kinds: Kind[] }) {
   const row = (key: string, name: string, count: Count, total = false) => (
     <tr key={key} className={total ? 'cash-total' : count.sold === 0 ? 'cash-empty' : undefined}>
       <th scope="row"><span className="cash-game">{!total && <span className={`cash-dot cash-dot-${key}`} aria-hidden="true" />}{name}</span></th>
@@ -52,7 +52,7 @@ export function TicketTable({ all, games }: { all: Count; games: Record<Kind, Co
           </tr>
         </thead>
         <tbody>
-          {KINDS.map((kind) => row(kind, KIND_NAME[kind], games[kind]))}
+          {KINDS.filter((kind) => kinds.includes(kind) || games[kind].sold > 0).map((kind) => row(kind, KIND_NAME[kind], games[kind]))}
           {row('all', 'All games', all, true)}
         </tbody>
       </table>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
 import { getRace } from '../lib/betting.ts';
-import { cashierState, cashOut, creditLog, periodStart, report, ticketsToday, turnover } from '../lib/cashier.ts';
+import { cashierState, cashOut, creditLog, gamesOf, periodStart, report, ticketsToday, turnover } from '../lib/cashier.ts';
 import { startOfDay } from '../lib/format.ts';
 import { adjustBalance, setAccess } from '../lib/admin.ts';
 import { askFor } from '../lib/game-access.ts';
@@ -134,4 +134,15 @@ test('the credit log has every change to the credits, with the balance after eac
   assert.equal(lines[5].note, 'Bonus for the weekend');
   assert.equal(lines[1].event, 'Dog race ' + lines[1].event!.split(' ').at(-1));
   assert.equal(lines[1].game, 'dogs');
+});
+
+test('the cashier shows dog racing and only the games the admin has approved', async () => {
+  const { db, now, id } = await setup();
+  assert.deepEqual(await gamesOf(db, id), ['dogs', 'horses']);
+  const fresh = (await createUser(db, 'New_Shop', 'correct horse', now))!;
+  assert.deepEqual(await gamesOf(db, fresh), ['dogs']);
+  await askFor(db, fresh, ['keno', 'spin'], now);
+  await setAccess(db, { id: 0, name: 'boss' }, now, fresh, 'keno', true, true);
+  await setAccess(db, { id: 0, name: 'boss' }, now, fresh, 'spin', false, true);
+  assert.deepEqual(await gamesOf(db, fresh), ['dogs', 'keno']);
 });
