@@ -1,6 +1,6 @@
 # GreyHouse
 
-Greyhound races, horse races and Keno for betting places. A dog race runs every 90 seconds and a horse race every 2
+Greyhound races, horse races and Keno for betting places. A dog race runs every 4½ minutes, with 4 minutes of betting, and a horse race every 2
 minutes, unless an admin changes the timing, and there is a Keno draw every 3 minutes. The races are made up by the site:
 nobody bets on a real race.
 

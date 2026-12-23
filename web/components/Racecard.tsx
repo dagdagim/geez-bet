@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BET_TYPE, decimal } from '@/lib/format';
+import { age, BET_TYPE, decimal } from '@/lib/format';
 import { oddsFor } from '@/lib/payout';
 import type { Room } from '@/lib/room';
 import { runnersOf, SIZE, SPORTS, type BetType, type Selection } from '@/lib/sports';
@@ -130,7 +130,10 @@ export function Racecard({ room, open, picked, onPick }: Props) {
               <td><Trap n={runner.trap} sport={room.sport} /></td>
               <td>
                 <strong className="dog-name">{runner.name}</strong>
-                <span className="sub">Form {runner.form.join(' ')}</span>
+                <span className="sub">
+                  Form {runner.form.join(' ')}
+                  {runner.weight !== undefined && runner.born !== undefined && <> · {(runner.weight / 10).toFixed(1)} kg · {age(runner.born, room.startsAt)}</>}
+                </span>
               </td>
               {market === 'SINGLE'
                 ? singles.map((type) => {

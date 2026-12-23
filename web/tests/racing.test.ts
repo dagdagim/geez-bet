@@ -173,3 +173,20 @@ test('the most a ticket can win counts only bets that can win together', () => {
   );
   assert.equal(mostPaid('dogs', [bet('EXACTA', [1, 2], 1000, 1500), bet('EXACTA', [2, 1], 1000, 1600)]), 16000);
 });
+
+test('dogs have a weight on the day and an age; horses do not', async () => {
+  const { createRace, dogBody } = await import('../lib/racing.ts');
+  const { age } = await import('../lib/format.ts');
+  const dogs = createRace(40_000, 'secret');
+  for (const runner of dogs.runners) {
+    const usual = dogBody(runner.name);
+    assert.ok(Math.abs(runner.weight! - usual.weight) <= 4, `${runner.name} weighs ${runner.weight}`);
+    assert.ok(runner.weight! >= 251 && runner.weight! <= 368);
+    assert.equal(runner.born, usual.born);
+  }
+  assert.deepEqual(createRace(40_000, 'secret'), dogs); // the same every time
+  const horses = createRace(1_000_040_000, 'secret');
+  assert.ok(horses.runners.every((runner) => runner.weight === undefined && runner.born === undefined));
+  assert.equal(age(Date.UTC(2023, 7, 20), Date.UTC(2026, 11, 23)), '3 yrs 4 mo');
+  assert.equal(age(Date.UTC(2025, 11, 1), Date.UTC(2026, 11, 23)), '1 yr');
+});

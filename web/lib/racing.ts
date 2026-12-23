@@ -47,9 +47,9 @@ export function newAnimal(sport: Sport, name: string): Animal {
 }
 
 const MARGINS: Margins = { win: 10, place: 6, show: 6, quinella: 18, exacta: 18, trifecta: 25 };
-/** What each sport starts with. A dog race every 90 seconds and a horse race every 2 minutes. */
+/** What each sport starts with. Four minutes of betting for dogs, and a horse race every 2 minutes. */
 export const DEFAULT_RULES: Record<Sport, Rules> = {
-  dogs: { betting: 60_000, results: 8_500, margins: MARGINS, animals: DOG_NAMES.map((name) => newAnimal('dogs', name)) },
+  dogs: { betting: 240_000, results: 8_500, margins: MARGINS, animals: DOG_NAMES.map((name) => newAnimal('dogs', name)) },
   horses: {
     betting: 80_000, results: 12_500, margins: { ...MARGINS, win: 12, place: 8, show: 8 },
     animals: HORSE_NAMES.map((name) => newAnimal('horses', name)),
@@ -90,7 +90,17 @@ export type Runner = {
   place: number;
   /** Horses only. */
   show?: number;
+  /** Dogs only: weight on the day in tenths of a kilo, and birthday. Races kept from before they were shown have none. */
+  weight?: number;
+  born?: number;
 };
+
+/** A dog's usual weight in tenths of a kilo, 25.5 to 36.4 kg, and its birthday, from its name. */
+export function dogBody(name: string) {
+  const bytes = createHash('sha256').update(`body:${name}`).digest();
+  return { weight: 255 + (bytes.readUInt16BE(0) % 110), born: Date.UTC(2022, 0, 1) + (bytes.readUInt32BE(2) % 1096) * 86_400_000 };
+}
+
 export type PairPrice = { first: number; second: number; odds: number };
 export type RaceResult = { order: number[]; times: number[] };
 export type Race = {
@@ -216,6 +226,12 @@ export function createRace(raceId: number, secret: string, rules: Rules = DEFAUL
   const place = placeChances(win);
   const { margins } = rules;
   const show = sport === 'horses' ? showChances(win) : null;
+  // Its own numbers, so the rest of the card is the same as before weights were shown.
+  const scales = randomFrom(createHmac('sha256', secret).update(`weights:${raceId}`).digest('hex'));
+  const body = (name: string) => {
+    const { weight, born } = dogBody(name);
+    return { weight: weight + Math.round((scales() - 0.5) * 8), born }; // up to 0.4 kg either way on the day
+  };
   const runners = entries.map((e, i) => ({
     trap: e.trap,
     name: e.animal.name,
@@ -224,6 +240,7 @@ export function createRace(raceId: number, secret: string, rules: Rules = DEFAUL
     win: price(win[i], margins.win, 5, 5100),
     place: price(place[i], margins.place, 5, 2500),
     ...(show && { show: price(show[i], margins.show, 5, 1500) }),
+    ...(sport === 'dogs' && body(e.animal.name)),
   }));
   const exacta = runners.flatMap((a, i) =>
     runners.flatMap((b, j) =>

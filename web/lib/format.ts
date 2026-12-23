@@ -42,3 +42,16 @@ export function startOfDay(ms: number) {
   const day = Math.floor((ms + zoneOffset(ms)) / 86_400_000) * 86_400_000;
   return day - zoneOffset(day - zoneOffset(ms)); // the offset at midnight, as clocks may have changed since
 }
+
+/** Whole years and months between a birthday and a moment. */
+export function ageAt(born: number, at: number) {
+  const a = new Date(born), b = new Date(at);
+  const months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth() - Number(b.getUTCDate() < a.getUTCDate());
+  return { years: Math.floor(months / 12), months: months % 12 };
+}
+
+/** Such as “3 yrs 4 mo”, for a dog on the racecard. */
+export function age(born: number, at: number) {
+  const { years, months } = ageAt(born, at);
+  return `${years} ${years === 1 ? 'yr' : 'yrs'}${months ? ` ${months} mo` : ''}`;
+}
