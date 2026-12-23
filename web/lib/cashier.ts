@@ -1,11 +1,12 @@
 // The cashier's view of a place: the cash that came over the counter and went back over it. Credits are not part of
 // it. A stake comes in when a ticket is sold; winnings and refunds go out when they are handed over.
 import { BetError, settleBets } from './betting.ts';
+import type { CreditKind } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
 import { localTime, startOfDay, zoneOffset } from './format.ts';
 import { FIRST_SPIN } from './spin-rules.ts';
 import { SPORTS } from './sports.ts';
-import { readTickets, TICKETS, type Ticket } from './tickets.ts';
+import { eventName, readTickets, TICKETS, type Ticket } from './tickets.ts';
 
 /** What a ticket was for. */
 export type Kind = 'dogs' | 'horses' | 'motorbikes' | 'cars' | 'keno' | 'spin';
@@ -58,7 +59,45 @@ export function periodStart(period: Period, now: number) {
   return startOfDay(today - back * 86_400_000 + 43_200_000); // noon of that day, so a changed clock can't move it
 }
 
-export type Report = { from: string; to: string; all: Cash; games: Record<Kind, Cash>; days: ({ day: string } & Cash)[] };
+/**
+ * The tickets sold in a time, whatever became of them. Confirmed is what was not cancelled or refunded. Winnings are
+ * what the winning tickets pay, and `unpaid` the part of it that customers have not come for yet.
+ */
+export type Count = {
+  sold: number; confirmed: number; staked: number; won: number; winnings: number; unpaid: number; cancelled: number; returned: number;
+};
+const NO_TICKETS: Count = { sold: 0, confirmed: 0, staked: 0, won: 0, winnings: 0, unpaid: 0, cancelled: 0, returned: 0 };
+
+async function countBetween(db: Queries, userId: number, from: number, to: number) {
+  const rows = await db.all(
+    `WITH sold AS (
+       SELECT tickets.id, tickets.cancelled, tickets.paid_at, ${KIND} AS kind,
+         sum(stake) FILTER (WHERE status <> 'VOID') AS staked, sum(stake) FILTER (WHERE status = 'VOID') AS returned,
+         bool_or(status = 'WON') AS won, sum(paid) FILTER (WHERE status = 'WON') AS winnings
+       FROM tickets JOIN bets ON ticket_id = tickets.id WHERE tickets.user_id = $1 AND sold_at >= $2 AND sold_at < $3
+       GROUP BY tickets.id
+     )
+     SELECT kind, count(*) AS sold, count(*) FILTER (WHERE staked > 0) AS confirmed, coalesce(sum(staked), 0) AS staked,
+       count(*) FILTER (WHERE won) AS won, coalesce(sum(winnings), 0) AS winnings,
+       coalesce(sum(winnings) FILTER (WHERE won AND paid_at IS NULL), 0) AS unpaid,
+       count(*) FILTER (WHERE cancelled) AS cancelled, coalesce(sum(returned), 0) AS returned
+     FROM sold GROUP BY kind`,
+    userId, from, to,
+  );
+  const games = Object.fromEntries(KINDS.map((kind) => [kind, NO_TICKETS])) as Record<Kind, Count>;
+  for (const row of rows) {
+    games[row.kind as Kind] = Object.fromEntries(Object.keys(NO_TICKETS).map((key) => [key, Number(row[key])])) as Count;
+  }
+  const all = KINDS.reduce((sum, kind) => Object.fromEntries(
+    Object.keys(NO_TICKETS).map((key) => [key, sum[key as keyof Count] + games[kind][key as keyof Count]]),
+  ) as Count, NO_TICKETS);
+  return { all, games };
+}
+
+export type Report = {
+  from: string; to: string; all: Cash; games: Record<Kind, Cash>; days: ({ day: string } & Cash)[];
+  tickets: { all: Count; games: Record<Kind, Count> };
+};
 
 /** Today, this week or this month, with a line for each day that had any. */
 export async function report(db: Db, userId: number, period: Period, now: number): Promise<Report> {
@@ -76,7 +115,8 @@ export async function report(db: Db, userId: number, period: Period, now: number
     userId, from,
   );
   const days = rows.map((row) => ({ day: String(row.day), ...cash(Number(row.tickets), Number(row.taken), Number(row.paid)) }));
-  return { from: localTime(from), to: localTime(now), all, games, days };
+  const tickets = await countBetween(db, userId, from, now + 1);
+  return { from: localTime(from), to: localTime(now), all, games, days, tickets };
 }
 
 export type Cashout = { id: number; from: string; at: string; tickets: number; taken: number; paid: number; net: number; place: string };
@@ -150,4 +190,39 @@ export function cashierState(ticket: Ticket) {
     case 'CANCELLED': return 'Cancelled';
     case 'PAID': return ticket.bets.some((bet) => bet.status === 'WON') ? 'Cashed out' : 'Refunded';
   }
+}
+
+export type CreditLine = {
+  id: number; at: string; change: number; balance: number; kind: CreditKind; note: string;
+  code: string | null; event: string | null; game: Kind | null;
+};
+export type CreditLog = { from: string; to: string; lines: CreditLine[]; balance: number; added: number; taken: number; more: boolean };
+const CREDIT_LINES = 500;
+
+/** Every change to a place's credits in a time, newest first, with what came in and went out. */
+export async function creditLog(db: Db, userId: number, period: Period, now: number): Promise<CreditLog> {
+  await settleBets(db, now);
+  const from = periodStart(period, now);
+  const rows = await db.all(
+    `SELECT credit_log.*, tickets.code, tickets.race_id, tickets.draw_id, CASE WHEN tickets.id IS NULL THEN NULL ELSE ${KIND} END AS game
+     FROM credit_log LEFT JOIN tickets ON tickets.id = ticket_id
+     WHERE credit_log.user_id = $1 AND at >= $2 ORDER BY credit_log.id DESC LIMIT ${CREDIT_LINES + 1}`,
+    userId, from,
+  );
+  const sums = await db.get(
+    `SELECT coalesce(sum(change) FILTER (WHERE change > 0 AND kind <> 'START'), 0) AS added,
+       coalesce(-sum(change) FILTER (WHERE change < 0), 0) AS taken
+     FROM credit_log WHERE user_id = $1 AND at >= $2`,
+    userId, from,
+  );
+  const user = await db.get('SELECT balance FROM users WHERE id = $1', userId);
+  const lines = rows.slice(0, CREDIT_LINES).map((row): CreditLine => ({
+    id: Number(row.id), at: localTime(Number(row.at)), change: Number(row.change), balance: Number(row.balance),
+    kind: row.kind as CreditKind, note: String(row.note), code: row.code === null ? null : String(row.code),
+    event: row.code === null ? null : eventName(row), game: (row.game as Kind | null) ?? null,
+  }));
+  return {
+    from: localTime(from), to: localTime(now), lines, balance: Number(user?.balance ?? 0),
+    added: Number(sums!.added), taken: Number(sums!.taken), more: rows.length > CREDIT_LINES,
+  };
 }

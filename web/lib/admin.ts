@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { createUser, isUsername, resetPassword, type Role } from './accounts.ts';
 import { getRace, isVoid, keepRace, openBets, readBets, refund, settleBets, type Bet } from './betting.ts';
+import { logCredits } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
 import { CREDITS_PER_BIRR, isUsed, readReference } from './deposits.ts';
 import { credits, METHOD, startOfDay, zoneOffset } from './format.ts';
@@ -117,7 +118,7 @@ export async function voidRace(db: Db, admin: Admin, now: number, raceId: number
     await keepRace(db, await getRace(db, raceId));
     await db.run('UPDATE races SET void = true WHERE id = $1', raceId);
     const bets = await openBets(db, 'race_id', raceId);
-    const total = await refund(db, bets);
+    const total = await refund(db, bets, now, `${raceName(raceId)} made void`);
     return `Made ${raceName(raceId).toLowerCase()} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
   });
 }
@@ -156,7 +157,7 @@ export async function voidDraw(db: Db, admin: Admin, now: number, drawId: number
     await keepDraw(db, await getDraw(db, drawId));
     await db.run('UPDATE draws SET void = true WHERE id = $1', drawId);
     const bets = await openBets(db, 'draw_id', drawId);
-    const total = await refund(db, bets);
+    const total = await refund(db, bets, now, `Keno draw ${drawNumber(drawId)} made void`);
     return `Made Keno draw ${drawNumber(drawId)} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
   });
 }
@@ -209,7 +210,7 @@ export async function voidSpin(db: Db, admin: Admin, now: number, spinId: number
     await keepSpin(db, await getSpin(db, spinId));
     await db.run('UPDATE draws SET void = true WHERE id = $1', spinId);
     const bets = await openBets(db, 'draw_id', spinId);
-    const total = await refund(db, bets);
+    const total = await refund(db, bets, now, `Spin ${spinNumber(spinId)} made void`);
     return `Made spin ${spinNumber(spinId)} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
   });
 }
@@ -255,7 +256,7 @@ export async function voidBet(db: Db, admin: Admin, now: number, betId: number) 
   return act(db, admin, now, async (db) => {
     const bets = await openBets(db, 'id', betId);
     if (bets.length === 0) throw new AdminError('Only open bets can be refunded. This one is finished.');
-    const total = credits(await refund(db, bets));
+    const total = credits(await refund(db, bets, now, 'Bet refunded by the admin'));
     return `Refunded bet ${betId} of ${await nameOf(db, bets[0].user_id)}, ${total} credits.`;
   });
 }
@@ -395,6 +396,7 @@ export async function adjustBalance(db: Db, admin: Admin, now: number, id: numbe
     const name = await nameOf(db, id);
     const changed = await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2 AND balance + $1 >= 0', amount, id);
     if (changed !== 1) throw new AdminError('They don’t have that many credits to take.');
+    await logCredits(db, id, now, amount, 'ADMIN', null, reason || (amount > 0 ? 'Given by the admin' : 'Taken by the admin'));
     const what = amount > 0 ? `Gave ${credits(amount)} credits to ${name}.` : `Took ${credits(-amount)} credits from ${name}.`;
     return reason ? `${what} Reason: ${reason}` : what;
   });
@@ -467,6 +469,7 @@ export async function acceptDeposit(db: Db, admin: Admin, now: number, id: numbe
       bought, reference, now, id,
     );
     await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2', bought, userId);
+    await logCredits(db, userId, now, bought, 'DEPOSIT', null, `${METHOD[method as keyof typeof METHOD] ?? method} payment ${reference}`);
     return `Accepted ${method} payment ${reference} from ${name}. ${credits(amount)} birr arrived, added ${credits(bought)} credits.`;
   });
 }

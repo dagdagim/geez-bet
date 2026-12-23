@@ -12,12 +12,14 @@ const ICON = {
   report: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   turnover: 'M3 7h18v12H3zM3 11h18M7 15h3',
   tickets: 'M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4zM14 6v12',
+  credits: 'M4 5h16M4 10h16M4 15h10M4 20h7M18 14v7M15 18l3 3 3-3',
 };
 
 const BUTTONS = [
   ['report', 'Quick report', 'Cash in and out today, this week and this month, game by game.'],
   ['turnover', 'Turnover', 'What is in the drawer now. Cash it out to the owner and print the slip.'],
   ['tickets', 'Tickets', 'Today’s tickets: lost, won, and cashed out or not.'],
+  ['credits', 'Credit log', 'Every change to your credits: tickets sold, winnings, refunds and payments.'],
 ] as const;
 
 export default async function CashierPage() {

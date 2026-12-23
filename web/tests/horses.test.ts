@@ -134,6 +134,7 @@ test('a site that ran eight horses goes to six from the next race, and dogs get 
   const db = await openDatabase(source);
   // As the site was before: no field in the rules, and a minute of betting on dogs.
   await db.run("UPDATE programmes SET card = (card::jsonb - 'field')::text, betting = 60000");
+  await db.run('DROP TABLE credit_log'); // made by a later step, which runs again
   await db.run('DELETE FROM steps WHERE id >= 7');
   const id = (await raceIdAt(db, 'horses', Date.now()))!;
   assert.equal((await getRace(db, id)).runners.length, 8);

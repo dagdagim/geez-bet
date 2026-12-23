@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
 import { getRace } from '../lib/betting.ts';
-import { cashierState, cashOut, periodStart, report, ticketsToday, turnover } from '../lib/cashier.ts';
+import { cashierState, cashOut, creditLog, periodStart, report, ticketsToday, turnover } from '../lib/cashier.ts';
 import { startOfDay } from '../lib/format.ts';
-import { setAccess } from '../lib/admin.ts';
+import { adjustBalance, setAccess } from '../lib/admin.ts';
 import { askFor } from '../lib/game-access.ts';
 import { payout } from '../lib/payout.ts';
 import { raceIdAt, scheduleOf } from '../lib/schedule.ts';
@@ -91,4 +91,47 @@ test('weeks start on Monday and months on the first', () => {
   assert.equal(back('day'), 0);
   assert.equal(back('week'), 2);
   assert.equal(back('month'), 22);
+});
+
+test('the report counts confirmed stakes, winnings, winning and cancelled tickets', async () => {
+  const { db, times, now, id, other, order } = await setup();
+  const winner = await sellTicket(db, id, DOGS, [win(order[0], 2000), win(order[5], 300)], now);
+  await sellTicket(db, id, DOGS, [win(order[5], 1000)], now);
+  const cancelled = await sellTicket(db, id, DOGS, [win(order[1], 700)], now);
+  await cancelTicket(db, id, cancelled.code, now + 10);
+  await sellTicket(db, other, DOGS, [win(order[0], 9000)], now);
+  const won = payout(2000, (await getRace(db, DOGS)).runners[order[0] - 1].win);
+
+  let { tickets } = await report(db, id, 'day', times.settlesAt);
+  assert.deepEqual(tickets.all, { sold: 3, confirmed: 2, staked: 3300, won: 1, winnings: won, unpaid: won, cancelled: 1, returned: 700 });
+  assert.deepEqual(tickets.games.dogs, tickets.all);
+  assert.equal(tickets.games.horses.sold, 0);
+  await payTicket(db, id, winner.code, times.settlesAt + 1);
+  ({ tickets } = await report(db, id, 'day', times.settlesAt + 2));
+  assert.equal(tickets.all.unpaid, 0);
+});
+
+test('the credit log has every change to the credits, with the balance after each', async () => {
+  const { db, times, now, id, order } = await setup();
+  const start = (await getUser(db, id))!.balance;
+  await sellTicket(db, id, DOGS, [win(order[0], 2000)], now);
+  await sellTicket(db, id, DOGS, [win(order[5], 1000)], now);
+  const cancelled = await sellTicket(db, id, DOGS, [win(order[1], 700)], now);
+  await cancelTicket(db, id, cancelled.code, now + 10);
+  await adjustBalance(db, { id: 0, name: 'boss' }, now + 20, id, 5000, 'Bonus for the weekend');
+  const won = payout(2000, (await getRace(db, DOGS)).runners[order[0] - 1].win);
+
+  const log = await creditLog(db, id, 'day', times.settlesAt);
+  const lines = [...log.lines].reverse();
+  assert.deepEqual(lines.map((line) => [line.kind, line.change]), [
+    ['START', start], ['SALE', -2000], ['SALE', -1000], ['SALE', -700], ['REFUND', 700], ['ADMIN', 5000], ['WIN', won],
+  ]);
+  lines.reduce((before, line) => (assert.equal(line.balance, before + line.change), line.balance), 0);
+  assert.equal(log.balance, (await getUser(db, id))!.balance);
+  assert.equal(log.balance, lines.at(-1)!.balance);
+  assert.deepEqual([log.added, log.taken], [700 + 5000 + won, 3700]);
+  assert.equal(lines[4].note, 'Ticket cancelled');
+  assert.equal(lines[5].note, 'Bonus for the weekend');
+  assert.equal(lines[1].event, 'Dog race ' + lines[1].event!.split(' ').at(-1));
+  assert.equal(lines[1].game, 'dogs');
 });

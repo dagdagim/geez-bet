@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { CashierTabs } from '@/components/CashierTabs';
 import { CashSummary } from '@/components/CashSummary';
 import { CashTable } from '@/components/CashTable';
+import { TicketTable, TicketTiles } from '@/components/TicketCount';
 import { isPeriod, report, type Period } from '@/lib/cashier';
 import { getDb } from '@/lib/db';
 import { credits, signed } from '@/lib/format';
@@ -16,7 +17,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const { id } = await requirePlayer();
   const asked = (await searchParams).period;
   const period: Period = isPeriod(asked) ? asked : 'day';
-  const { from, to, all, games, days } = await report(await getDb(), id, period, Date.now());
+  const { from, to, all, games, days, tickets } = await report(await getDb(), id, period, Date.now());
   return (
     <section className="panel page">
       <CashierTabs here="report" />
@@ -32,7 +33,11 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         ))}
       </div>
       <CashSummary label={`In the drawer, ${NAME[period].toLowerCase()}`} cash={all} />
+      <TicketTiles count={tickets.all} />
+      <h2>Cash by game</h2>
       <CashTable all={all} games={games} />
+      <h2>Tickets by game</h2>
+      <TicketTable all={tickets.all} games={tickets.games} />
       {period !== 'day' && (
         <>
           <h2>Day by day</h2>

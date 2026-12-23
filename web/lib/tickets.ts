@@ -5,6 +5,7 @@ import {
   BetError, checkBets, checkKeno, checkSpin, keepRace, openBets, readBets, recordBets, recordKeno, recordSpin, refund, settleBets,
   type Bet, type KenoBet, type KenoLine, type RaceBet, type SpinBet, type SpinLine,
 } from './betting.ts';
+import { logCredits } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
 import { localTime } from './format.ts';
 import { keepDraw } from './keno.ts';
@@ -17,6 +18,12 @@ import { keepSpin } from './spin.ts';
 import { isSpin, mostSpin, spinNumber, spinSchedule } from './spin-rules.ts';
 import { raceName, sportOf, type Selection } from './sports.ts';
 import { isTicketCode } from './ticket-code.ts';
+
+/** The race, draw or spin a ticket is for, by name. */
+export function eventName(row: Record<string, unknown>) {
+  const drawId = row.draw_id === null ? null : Number(row.draw_id);
+  return drawId === null ? raceName(Number(row.race_id)) : isSpin(drawId) ? `Spin ${spinNumber(drawId)}` : `Keno ${drawNumber(drawId)}`;
+}
 
 export const MAX_LINES = 8;
 
@@ -65,6 +72,7 @@ async function makeTicket(
   const ticket = await db.get(
     `INSERT INTO tickets (code, ${on}, user_id, sold_at) VALUES ($1, $2, $3, $4) RETURNING id`, code, event, userId, now,
   );
+  await logCredits(db, userId, now, -total, 'SALE', Number(ticket!.id));
   return { code, id: Number(ticket!.id) };
 }
 
@@ -148,7 +156,7 @@ function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, close
   };
   return {
     code: String(row.code),
-    event: drawId === null ? raceName(Number(row.race_id)) : isSpin(drawId) ? `Spin ${spinNumber(drawId)}` : `Keno ${drawNumber(drawId)}`,
+    event: eventName(row),
     closesAt,
     starts: localTime(startsAt),
     sold: localTime(Number(row.sold_at)),
@@ -187,7 +195,7 @@ export async function cancelTicket(db: Db, userId: number, code: string, now: nu
     const bets = await openBets(db, 'ticket_id', Number(row.id));
     if (bets.length === 0) throw new BetError('This ticket has no open bets.');
     await db.run('UPDATE tickets SET paid_at = $1, cancelled = true WHERE id = $2', now, row.id);
-    await refund(db, bets);
+    await refund(db, bets, now, 'Ticket cancelled');
   });
   return findTicket(db, userId, code, now);
 }

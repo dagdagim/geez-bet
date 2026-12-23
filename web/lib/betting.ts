@@ -1,3 +1,4 @@
+import { byTicket, logCredits } from './credit-log.ts';
 import { raceSecret, type Db, type Queries } from './db.ts';
 import { credits } from './format.ts';
 import { getHouse } from './house.ts';
@@ -223,25 +224,31 @@ export async function settleBets(db: Db, now: number, userId: number | null = nu
       if (bet.type === 'SPIN') return (bet.picks as number[]).includes(spins.get(Number(bet.draw_id))!.number) ? Number(bet.odds) : 0;
       return isWinner(selectionOf(bet), races.get(Number(bet.race_id))!.result.order) ? Number(bet.odds) : 0;
     };
+    const won = [];
     for (const bet of bets) {
       const odds = earned(bet);
       const paid = payout(Number(bet.stake), odds);
       await db.run('UPDATE bets SET status = $1, paid = $2 WHERE id = $3', odds > 0 ? 'WON' : 'LOST', paid, bet.id);
       if (paid > 0) await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2', paid, bet.user_id);
+      if (paid > 0) won.push({ user_id: Number(bet.user_id), ticket_id: bet.ticket_id === null ? null : Number(bet.ticket_id), amount: paid });
     }
+    for (const line of byTicket(won)) await logCredits(db, line.userId, now, line.amount, 'WIN', line.ticketId);
   });
 }
 
-export type OpenBet = { id: number; user_id: number; stake: number };
+export type OpenBet = { id: number; user_id: number; ticket_id: number | null; stake: number };
 
 export const openBets = async (db: Queries, where: 'id' | 'race_id' | 'draw_id' | 'ticket_id', value: number) =>
-  await db.all(`SELECT id, user_id, stake FROM bets WHERE status = 'OPEN' AND ${where} = $1`, value) as OpenBet[];
+  await db.all(`SELECT id, user_id, ticket_id, stake FROM bets WHERE status = 'OPEN' AND ${where} = $1`, value) as OpenBet[];
 
 /** Cancels open bets and gives the stakes back. Call inside a transaction. Returns what was refunded. */
-export async function refund(db: Queries, bets: OpenBet[]) {
+export async function refund(db: Queries, bets: OpenBet[], now: number, why: string) {
   for (const bet of bets) {
     await db.run("UPDATE bets SET status = 'VOID', paid = stake WHERE id = $1 AND status = 'OPEN'", bet.id);
     await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2', bet.stake, bet.user_id);
+  }
+  for (const line of byTicket(bets.map((bet) => ({ ...bet, amount: Number(bet.stake) })))) {
+    await logCredits(db, line.userId, now, line.amount, 'REFUND', line.ticketId, why);
   }
   return bets.reduce((sum, bet) => sum + bet.stake, 0);
 }

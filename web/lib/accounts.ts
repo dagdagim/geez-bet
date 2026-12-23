@@ -1,5 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { logCredits } from './credit-log.ts';
 import type { Queries } from './db.ts';
 import { getHouse } from './house.ts';
 
@@ -29,11 +30,13 @@ export const createUser = async (db: Queries, name: string, password: string, no
 
 /** Returns the new user's id, or null if the name or phone number is taken. */
 export async function insertUser(db: Queries, name: string, passwordHash: string, phone: string | null, now: number) {
+  const start = (await getHouse(db)).startBalance;
   const row = await db.get(
     `INSERT INTO users (name, password, phone, balance, created_at) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT DO NOTHING RETURNING id`,
-    name, passwordHash, phone, (await getHouse(db)).startBalance, now,
+    name, passwordHash, phone, start, now,
   );
+  if (row) await logCredits(db, Number(row.id), now, start, 'START', null, 'Credits a new account starts with');
   return row ? Number(row.id) : null;
 }
 

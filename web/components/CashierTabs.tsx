@@ -1,9 +1,9 @@
 import Link from 'next/link';
 
-const TABS = [['report', 'Quick report'], ['turnover', 'Turnover'], ['tickets', 'Tickets']];
+const TABS = [['report', 'Quick report'], ['turnover', 'Turnover'], ['tickets', 'Tickets'], ['credits', 'Credit log']];
 
-/** The cashier's three pages, on each of them. */
-export function CashierTabs({ here }: { here: 'report' | 'turnover' | 'tickets' }) {
+/** The cashier's pages, on each of them. */
+export function CashierTabs({ here }: { here: 'report' | 'turnover' | 'tickets' | 'credits' }) {
   return (
     <nav className="tabs" aria-label="Cashier">
       <Link href="/cashier">Cashier</Link>
