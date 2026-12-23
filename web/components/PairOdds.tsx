@@ -7,8 +7,8 @@ import { Trap } from './Trap';
 /** Odds for every pair of runners, for customers to read from a screen on the wall. */
 export function PairOdds({ room }: { room: Room }) {
   const { sport } = room;
-  const { many, field, bets } = SPORTS[sport];
-  const numbers = numbersTo(field);
+  const { many, bets } = SPORTS[sport];
+  const numbers = numbersTo(room.runners.length);
   return (
     <div className="pair-odds">
       {(['QUINELLA', 'EXACTA'] as const).map((type) => (

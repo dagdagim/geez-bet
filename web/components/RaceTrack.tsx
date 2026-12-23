@@ -38,7 +38,7 @@ type Props = {
 
 const LOOKS_LIKE: Record<Sport, string> = {
   dogs: 'Six greyhounds racing on a floodlit sand track',
-  horses: 'Eight horses and jockeys racing on floodlit grass',
+  horses: 'Horses and jockeys racing on floodlit grass',
 };
 const ZOOMS = [1, 1.3, 1.65, 2.1];
 
@@ -46,7 +46,7 @@ const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').m
 
 /** Fetches the pictures and recordings for a race that is about to be shown. */
 export function prepareRace(sport: Sport, runners: Runners) {
-  preloadPictures(sport);
+  preloadPictures(sport, runners.length);
   if (soundChoice.read() && !lessMotion()) preloadSound(sport, runners.map((r) => voiceOf(sport, r, CLIPS[sport])));
 }
 

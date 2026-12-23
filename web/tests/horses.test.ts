@@ -4,12 +4,13 @@ import { createUser, getUser } from '../lib/accounts.ts';
 import { overview, raceBook, saveAnimal, setAccess, setPaused } from '../lib/admin.ts';
 import { accessTo, askFor, countRequests, rightsOf } from '../lib/game-access.ts';
 import { BetError, getRace, listBets, settleBets } from '../lib/betting.ts';
+import { openDatabase } from '../lib/db.ts';
 import { newAnimal } from '../lib/racing.ts';
 import { buildRoom } from '../lib/room.ts';
 import { lastFinished, nextRules, raceIdAt, scheduleOf } from '../lib/schedule.ts';
-import { sportOf, type Selection } from '../lib/sports.ts';
+import { FIRST_HORSE_RACE, sportOf, type Selection } from '../lib/sports.ts';
 import { sellTicket } from '../lib/tickets.ts';
-import { START_BALANCE, testDatabase } from './helpers.ts';
+import { liteSource, START_BALANCE, testDatabase } from './helpers.ts';
 
 async function setup() {
   const db = await testDatabase();
@@ -101,7 +102,7 @@ test('a horse race keeps its result to itself until the off', async () => {
   const { db, times, race } = await setup();
   const before = (await buildRoom(db, 'horses', null, times.startsAt - 1))!;
   assert.equal(before.result, null);
-  assert.equal(before.trifecta!.length, 336);
+  assert.equal(before.trifecta!.length, 120);
   const sent = JSON.stringify(before);
   assert.ok(!sent.includes(race.seed) && !sent.includes('chance'));
   assert.deepEqual((await buildRoom(db, 'horses', null, times.startsAt))!.result, race.result);
@@ -126,4 +127,23 @@ test('a place sells horse races only once the admin has approved it, and Keno is
   const dogs = (await raceIdAt(db, 'dogs', now))!;
   await sellTicket(db, other, dogs, [{ type: 'WIN', first: 1, second: null, stake: 1000 }], (await scheduleOf(db, dogs)).opensAt + 1);
   assert.equal(await accessTo(db, shop, 'horses'), 'ALLOWED');
+});
+
+test('a site that ran eight horses goes to six from the next race, and dogs get four minutes of betting', async () => {
+  const source = await liteSource();
+  const db = await openDatabase(source);
+  // As the site was before: no field in the rules, and a minute of betting on dogs.
+  await db.run("UPDATE programmes SET card = (card::jsonb - 'field')::text, betting = 60000");
+  await db.run('DELETE FROM steps WHERE id = 7');
+  const id = (await raceIdAt(db, 'horses', Date.now()))!;
+  assert.equal((await getRace(db, id)).runners.length, 8);
+
+  const upgraded = await openDatabase(source);
+  assert.equal((await getRace(upgraded, id)).runners.length, 8);
+  assert.equal((await getRace(upgraded, id + 1)).runners.length, 6);
+  assert.equal((await nextRules(upgraded, 'horses')).rules.field, 6);
+  assert.equal((await nextRules(upgraded, 'dogs')).rules.betting, 240_000);
+  assert.equal((await nextRules(upgraded, 'horses')).rules.betting, 60_000);
+  assert.ok((await upgraded.all('SELECT first_id FROM programmes WHERE first_id >= $1', FIRST_HORSE_RACE)).length === 2);
+  await upgraded.close();
 });

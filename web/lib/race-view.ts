@@ -140,10 +140,10 @@ function getGround() {
 }
 
 /** Gets every picture ready ahead of the race, so that it starts without a wait. */
-export function preloadPictures(sport: Sport) {
+export function preloadPictures(sport: Sport, field: number) {
   const look = LOOKS[sport];
   // Those of the other sport would only take up memory.
-  const names = [...sceneryOf(look), ...numbersTo(SPORTS[sport].field).map((n) => look.sheet + n)];
+  const names = [...sceneryOf(look), ...numbersTo(field).map((n) => look.sheet + n)];
   for (const name of pictures.keys()) {
     if (names.includes(name)) continue;
     pictures.get(name)!.close();

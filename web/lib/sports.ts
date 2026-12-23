@@ -10,6 +10,7 @@ export type Condition = 'FAST' | 'NORMAL' | 'WET' | 'HEAVY';
 
 export const SPORTS = {
   dogs: {
+    /** How many run in a new race. */
     field: 6,
     bets: ['WIN', 'PLACE', 'QUINELLA', 'EXACTA'] as BetType[],
     /** Seconds the winner takes to reach the line on screen. */
@@ -21,7 +22,8 @@ export const SPORTS = {
     conditions: { FAST: 'Fast', NORMAL: 'Normal', WET: 'Wet', HEAVY: 'Heavy' } as Record<Condition, string>,
   },
   horses: {
-    field: 8,
+    /** New races have six. Those run before the change had eight: a race's own field is its number of runners. */
+    field: 6,
     bets: ['WIN', 'PLACE', 'SHOW', 'QUINELLA', 'EXACTA', 'TRIFECTA'] as BetType[],
     seconds: 20,
     page: '/horses', results: '/results/horses', title: 'Horses', race: 'Horse race',

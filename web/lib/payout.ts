@@ -1,6 +1,6 @@
 // Which bets win and what they pay. Apart from lib/racing.ts so that the browser can use it too.
 import type { Race, Runner } from './racing.ts';
-import { firstThrees, SPORTS, threeAt, type Selection, type Sport } from './sports.ts';
+import { firstThrees, runnersOf, threeAt, type Selection } from './sports.ts';
 
 /** The odds of a race, as players see them. */
 type Offer = Pick<Race, 'quinella' | 'exacta' | 'trifecta'> & { runners: Omit<Runner, 'chance'>[] };
@@ -33,9 +33,13 @@ export function payout(stake: number, odds: number) {
   return Math.floor((stake * odds) / 100);
 }
 
-/** The most that bets on one race can pay together. Often less than all of them added up, as some rule others out. */
-export function mostPaid(sport: Sport, bets: (Selection & { stake: number; odds: number })[]) {
-  return Math.max(...firstThrees(SPORTS[sport].field).map((order) =>
+/**
+ * The most that bets on one race can pay together. Often less than all of them added up, as some rule others out. Runners
+ * with no bet on them change nothing, so only numbers up to the highest one picked are tried, whatever the race's field.
+ */
+export function mostPaid(bets: (Selection & { stake: number; odds: number })[]) {
+  const field = Math.max(3, ...bets.flatMap(runnersOf));
+  return Math.max(...firstThrees(field).map((order) =>
     bets.reduce((sum, bet) => sum + (isWinner(bet, order) ? payout(bet.stake, bet.odds) : 0), 0),
   ));
 }

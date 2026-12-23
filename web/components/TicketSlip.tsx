@@ -27,7 +27,7 @@ export function TicketSlip({ room, open, lines, onLines, onRemove, onSold }: Pro
   const [busy, start] = useTransition();
   const stakes = lines.map((line) => parseStake(line.stake));
   const total = stakes.reduce<number>((sum, stake) => sum + (stake ?? 0), 0);
-  const most = mostPaid(room.sport, lines.map((line, i) => ({ ...line, stake: stakes[i] ?? 0, odds: oddsOf(room, line) })));
+  const most = mostPaid(lines.map((line, i) => ({ ...line, stake: stakes[i] ?? 0, odds: oddsOf(room, line) })));
 
   const setStake = (at: number, stake: string) =>
     onLines(lines.map((line, i) => (i === at ? { ...line, stake } : line)));

@@ -8,7 +8,7 @@ type Here = 'dogs' | 'horses' | 'keno';
 
 const CARDS: Record<Here, { title: string; about: string; href: string }> = {
   dogs: { title: 'Dog racing', about: 'Six greyhounds. Betting is open for 4 minutes.', href: '/' },
-  horses: { title: 'Horse racing', about: 'Eight horses, a race every 2 minutes.', href: '/horses' },
+  horses: { title: 'Horse racing', about: 'Six horses, a race every 2 minutes.', href: '/horses' },
   keno: { title: 'Keno', about: `Pick 1 to ${MAX_PICKS} of ${NUMBERS}. A draw every 3 minutes.`, href: '/keno' },
 };
 

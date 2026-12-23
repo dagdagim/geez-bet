@@ -16,6 +16,8 @@ export type Rules = {
   margins: Margins;
   /** The dogs or horses that races are drawn from. */
   animals: Animal[];
+  /** How many of them run in each race. */
+  field: number;
 };
 export type Margins = { win: number; place: number; show: number; quinella: number; exacta: number; trifecta: number };
 export type Animal = Attributes & { name: string; active: boolean };
@@ -49,10 +51,14 @@ export function newAnimal(sport: Sport, name: string): Animal {
 const MARGINS: Margins = { win: 10, place: 6, show: 6, quinella: 18, exacta: 18, trifecta: 25 };
 /** What each sport starts with. Four minutes of betting for dogs, and a horse race every 2 minutes. */
 export const DEFAULT_RULES: Record<Sport, Rules> = {
-  dogs: { betting: 240_000, results: 8_500, margins: MARGINS, animals: DOG_NAMES.map((name) => newAnimal('dogs', name)) },
+  dogs: {
+    betting: 240_000, results: 8_500, margins: MARGINS, animals: DOG_NAMES.map((name) => newAnimal('dogs', name)),
+    field: SPORTS.dogs.field,
+  },
   horses: {
     betting: 80_000, results: 12_500, margins: { ...MARGINS, win: 12, place: 8, show: 8 },
     animals: HORSE_NAMES.map((name) => newAnimal('horses', name)),
+    field: SPORTS.horses.field,
   },
 };
 
@@ -132,13 +138,13 @@ export function randomFrom(key: string) {
 // ------------------------------------------------------------------ odds
 
 /** The same rating formula as js/odds-engine.js. */
-function rate(sport: Sport, a: Attributes, trap: number, form: number[], condition: Condition) {
+function rate(sport: Sport, field: number, a: Attributes, trap: number, form: number[], condition: Condition) {
   const speedWeight = { NORMAL: 0.35, FAST: 0.4, WET: 0.3, HEAVY: 0.25 }[condition];
   const staminaWeight = { NORMAL: 0.25, FAST: 0.2, WET: 0.3, HEAVY: 0.35 }[condition];
   const base =
     a.speed * speedWeight + a.acceleration * 0.25 + a.stamina * staminaWeight + a.consistency * 0.15;
   const rail = sport === 'horses' ? 0 : trap === 1 ? 1.5 : trap === 2 ? 0.8 : 0; // the inside helps dogs
-  const middle = (SPORTS[sport].field + 1) / 2;
+  const middle = (field + 1) / 2;
   const average = form.reduce((sum, f) => sum + f, 0) / form.length;
   return base * (1 - Math.abs(trap - a.trapPreference) * 0.015) + rail + Math.max(-2, (middle - average) * 0.8);
 }
@@ -209,7 +215,7 @@ export function drawOrder(chances: number[], random: () => number) {
 
 export function createRace(raceId: number, secret: string, rules: Rules = DEFAULT_RULES[sportOf(raceId)]): Race {
   const sport = sportOf(raceId);
-  const { field } = SPORTS[sport];
+  const { field } = rules;
   // Two separate keys, so nothing on the racecard gives the result away.
   const card = randomFrom(createHmac('sha256', secret).update(`card:${raceId}`).digest('hex'));
   const seed = createHmac('sha256', secret).update(`result:${raceId}`).digest('hex');
@@ -222,7 +228,7 @@ export function createRace(raceId: number, secret: string, rules: Rules = DEFAUL
     return { trap: i + 1, animal, form };
   });
 
-  const win = winChances(entries.map((e) => rate(sport, e.animal, e.trap, e.form, condition)));
+  const win = winChances(entries.map((e) => rate(sport, field, e.animal, e.trap, e.form, condition)));
   const place = placeChances(win);
   const { margins } = rules;
   const show = sport === 'horses' ? showChances(win) : null;

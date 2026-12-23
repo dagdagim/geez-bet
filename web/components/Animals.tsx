@@ -11,8 +11,8 @@ const RATINGS = [
 ] as const;
 const BLANK: Animal = { name: '', active: true, speed: 83, acceleration: 83, stamina: 83, consistency: 77, trapPreference: 3 };
 
-function AnimalForm({ sport, animal }: { sport: Sport; animal: Animal }) {
-  const { one, field, number } = SPORTS[sport];
+function AnimalForm({ sport, animal, field }: { sport: Sport; animal: Animal; field: number }) {
+  const { one, number } = SPORTS[sport];
   const isNew = animal === BLANK;
   const at = isNew ? 'new' : animal.name.replaceAll(' ', '-');
   return (
@@ -32,7 +32,8 @@ function AnimalForm({ sport, animal }: { sport: Sport; animal: Animal }) {
       <div>
         <label htmlFor={`${at}-trap`}>Favourite {number === 'Trap' ? 'trap' : 'gate'}</label>
         <input
-          id={`${at}-trap`} name="trapPreference" type="number" min={1} max={field} required defaultValue={animal.trapPreference}
+          id={`${at}-trap`} name="trapPreference" type="number" min={1} max={field} required
+          defaultValue={Math.min(animal.trapPreference, field)}
         />
       </div>
       <label className="check"><input type="checkbox" name="active" defaultChecked={animal.active} /> Racing</label>
@@ -43,8 +44,8 @@ function AnimalForm({ sport, animal }: { sport: Sport; animal: Animal }) {
 /** The admin's page for the dogs or the horses that races are drawn from. */
 export async function Animals({ sport }: { sport: Sport }) {
   await requireAdmin();
-  const { title, one, many, field } = SPORTS[sport];
-  const { animals } = (await nextRules(await getDb(), sport)).rules;
+  const { title, one, many } = SPORTS[sport];
+  const { animals, field } = (await nextRules(await getDb(), sport)).rules;
   return (
     <>
       <h1>{title}</h1>
@@ -57,7 +58,7 @@ export async function Animals({ sport }: { sport: Sport }) {
         <p className="muted">
           The commentator knows the {many} that came with the site by name. He calls new and renamed ones by their number.
         </p>
-        <AnimalForm sport={sport} animal={BLANK} />
+        <AnimalForm sport={sport} animal={BLANK} field={field} />
       </section>
       <section className="panel">
         <h2>All {many}</h2>
@@ -72,7 +73,7 @@ export async function Animals({ sport }: { sport: Sport }) {
                   </span>
                   <span className={animal.active ? 'status status-won' : 'status'}>{animal.active ? 'Racing' : 'Resting'}</span>
                 </summary>
-                <AnimalForm sport={sport} animal={animal} />
+                <AnimalForm sport={sport} animal={animal} field={field} />
               </details>
             </li>
           ))}

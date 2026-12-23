@@ -7,13 +7,11 @@ import { startOfDay } from '../lib/format.ts';
 import { setAccess } from '../lib/admin.ts';
 import { askFor } from '../lib/game-access.ts';
 import { payout } from '../lib/payout.ts';
-import { scheduleOf } from '../lib/schedule.ts';
-import { FIRST_HORSE_RACE } from '../lib/sports.ts';
+import { raceIdAt, scheduleOf } from '../lib/schedule.ts';
 import { cancelTicket, payTicket, sellTicket } from '../lib/tickets.ts';
 import { testDatabase } from './helpers.ts';
 
 const DOGS = 20_000_000;
-const HORSES = FIRST_HORSE_RACE + 20_000_000;
 const win = (first: number, stake: number) => ({ type: 'WIN', first, second: null, stake }) as const;
 
 async function setup() {
@@ -68,10 +66,12 @@ test('the turnover is the cash in the drawer, and a cash-out starts it again', a
   assert.equal((await getUser(db, id))!.balance, balance - 4200 + 700 + won + till.owed);
 
   // Cash after the cash-out is the next turnover.
-  const horse = await scheduleOf(db, HORSES);
-  const later = Math.max(after + 4, horse.opensAt + 1);
+  // The horse race open then, or the next one if betting on it has closed.
+  let horses = (await raceIdAt(db, 'horses', after + 4))!;
+  if ((await scheduleOf(db, horses)).closesAt <= after + 4) horses++;
+  const later = Math.max(after + 4, (await scheduleOf(db, horses)).opensAt + 1);
   if (startOfDay(later) === startOfDay(after)) {
-    await sellTicket(db, id, HORSES, [win(1, 300)], later);
+    await sellTicket(db, id, horses, [win(1, 300)], later);
     const next = await turnover(db, id, later + 1);
     assert.deepEqual(next.all, { tickets: 1, taken: 300, paid: 0, net: 300 });
     assert.equal(next.games.horses.taken, 300);

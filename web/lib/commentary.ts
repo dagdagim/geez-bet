@@ -54,7 +54,8 @@ export function callRace(race: RacePlan, names: Map<number, string>, clips: Clip
     if (called === 0) {
       wanted.push([turn % 2 === race.order[0] % 2 ? 'break' : 'break2', first]);
     } else if (late && !used.has('late')) {
-      wanted.push(['late', first]);
+      // If that is too long to finish in time, what the second is doing.
+      wanted.push(['late', first], gap < 0.5 ? ['close', null] : ['chase', second]);
     } else if (first !== called) {
       wanted.push(['front', first]);
     } else if (late) {

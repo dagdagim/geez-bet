@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { attachDatabasePool } from '@vercel/functions';
 import pg from 'pg';
 import { DEFAULT_RULES } from './racing.ts';
+import { changeRules, nextRules } from './schedule.ts';
 import { ALL_SPORTS, FIRST_HORSE_RACE } from './sports.ts';
 
 type Row = Record<string, unknown>;
@@ -32,7 +33,7 @@ export type Source = Connection & {
 };
 
 // Each step runs once per database, in order. Add new steps at the end and never edit an old one.
-const STEPS = [
+const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
   `
   CREATE TABLE settings (
     key text PRIMARY KEY,
@@ -229,6 +230,13 @@ const STEPS = [
   );
   CREATE INDEX cashouts_user ON cashouts (user_id, at);
   `,
+  // Six horses in a race and four minutes of betting on dogs, from the race after the one now running. Races already
+  // run keep their eight horses. A new database has no rules yet, and starts with these.
+  async (db, now) => {
+    if (!(await db.get('SELECT 1 FROM programmes LIMIT 1'))) return;
+    await changeRules(db, 'horses', now, { field: 6 });
+    if ((await nextRules(db, 'dogs')).rules.betting !== 240_000) await changeRules(db, 'dogs', now, { betting: 240_000 });
+  },
 ];
 
 const queries = ({ query }: Connection): Queries => ({
@@ -262,7 +270,9 @@ export async function openDatabase(source: Source): Promise<Db> {
       await connection.query('CREATE TABLE IF NOT EXISTS steps (id integer PRIMARY KEY)');
       // Read again inside the transaction, in case another server has just done it.
       for (let step = await stepsDone(connection); step < STEPS.length; step++) {
-        await connection.query(STEPS[step]);
+        const work = STEPS[step];
+        if (typeof work === 'string') await connection.query(work);
+        else await work(queries(connection), Date.now());
         await connection.query('INSERT INTO steps VALUES ($1)', [step]);
       }
       for (const sport of ALL_SPORTS) {

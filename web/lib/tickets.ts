@@ -138,7 +138,7 @@ function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, close
     staked: bets.reduce((sum, bet) => sum + bet.stake, 0),
     most: keno
       ? mostKeno((bets as KenoBet[]).map((bet) => ({ picks: bet.picks, top: payout(bet.stake, bet.odds) })))
-      : mostPaid(sportOf(Number(row.race_id)), bets as RaceBet[]),
+      : mostPaid(bets as RaceBet[]),
     state: state(),
     due,
     paidOn: row.paid_at === null ? null : localTime(Number(row.paid_at)),

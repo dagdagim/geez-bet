@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createRace, placeChances, sha256, showChances,
+  createRace, DEFAULT_RULES, placeChances, sha256, showChances,
 } from '../lib/racing.ts';
 import { isWinner, mostPaid, oddsFor, payout } from '../lib/payout.ts';
 import { FIRST_HORSE_RACE, firstThrees, raceName, sportOf, threeAt, type Selection } from '../lib/sports.ts';
@@ -69,13 +69,17 @@ test('dogs win as often as their odds say', () => {
   assert.ok(Math.abs(quinella - actualQuinella) / n < 0.01, `quinella ${quinella / n} vs ${actualQuinella / n}`);
 });
 
-test('every horse race has eight different horses and a full finishing order', () => {
+test('every horse race has six different horses and a full finishing order', () => {
   for (const race of horseRaces) {
-    assert.equal(new Set(race.runners.map((r) => r.name)).size, 8);
-    assert.deepEqual(race.result.order.toSorted(), [1, 2, 3, 4, 5, 6, 7, 8]);
-    assert.deepEqual([race.quinella.length, race.exacta.length, race.trifecta!.length], [28, 56, 336]);
-    for (let i = 1; i < 8; i++) assert.ok(race.result.times[i] > race.result.times[i - 1]);
+    assert.equal(new Set(race.runners.map((r) => r.name)).size, 6);
+    assert.deepEqual(race.result.order.toSorted(), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual([race.quinella.length, race.exacta.length, race.trifecta!.length], [15, 30, 120]);
+    for (let i = 1; i < 6; i++) assert.ok(race.result.times[i] > race.result.times[i - 1]);
   }
+  // Rules from before the change still give eight.
+  const old = createRace(FIRST_HORSE_RACE, 'test-secret', { ...DEFAULT_RULES.horses, field: 8 });
+  assert.deepEqual(old.result.order.toSorted(), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(old.trifecta!.length, 336);
   assert.equal(sportOf(FIRST_HORSE_RACE - 1), 'dogs');
   assert.equal(raceName(FIRST_HORSE_RACE), `Horse race ${(FIRST_HORSE_RACE % 960) + 1}`);
   assert.ok(races[0].trifecta === undefined && races[0].runners[0].show === undefined);
@@ -91,7 +95,7 @@ test('no bet on a horse favours the player, and horses do as well as their odds 
       for (const [chance, odds] of [[win[i], r.win], [place[i], r.place], [show[i], r.show!]]) assert.ok((chance * odds) / 100 < 1);
       assert.ok(r.win >= r.place && r.place >= r.show!);
     });
-    for (const [first, second, third] of firstThrees(8)) {
+    for (const [first, second, third] of firstThrees(race.runners.length)) {
       const [a, b, c] = [first, second, third].map((n) => win[n - 1]);
       const chance = (a * b * c) / ((1 - a) * (1 - a - b));
       assert.ok((chance * oddsFor(race, { type: 'TRIFECTA', first, second, third })!) / 100 < 1);
@@ -163,15 +167,18 @@ test('invalid selections have no odds', () => {
 
 test('the most a ticket can win counts only bets that can win together', () => {
   const bet = (type: Selection['type'], traps: number[], stake: number, odds: number) => ({ type, first: traps[0], second: traps[1] ?? null, stake, odds });
-  assert.equal(mostPaid('dogs', [bet('WIN', [3], 1000, 945)]), 9450);
+  assert.equal(mostPaid([bet('WIN', [3], 1000, 945)]), 9450);
   // Only one dog can win the race.
-  assert.equal(mostPaid('dogs', [bet('WIN', [1], 1000, 300), bet('WIN', [2], 1000, 500)]), 5000);
+  assert.equal(mostPaid([bet('WIN', [1], 1000, 300), bet('WIN', [2], 1000, 500)]), 5000);
   // Trap 1 first and trap 2 second wins all four.
   assert.equal(
-    mostPaid('dogs', [bet('WIN', [1], 1000, 300), bet('PLACE', [1], 1000, 150), bet('QUINELLA', [1, 2], 1000, 800), bet('EXACTA', [1, 2], 1000, 1500)]),
+    mostPaid([bet('WIN', [1], 1000, 300), bet('PLACE', [1], 1000, 150), bet('QUINELLA', [1, 2], 1000, 800), bet('EXACTA', [1, 2], 1000, 1500)]),
     3000 + 1500 + 8000 + 15000,
   );
-  assert.equal(mostPaid('dogs', [bet('EXACTA', [1, 2], 1000, 1500), bet('EXACTA', [2, 1], 1000, 1600)]), 16000);
+  assert.equal(mostPaid([bet('EXACTA', [1, 2], 1000, 1500), bet('EXACTA', [2, 1], 1000, 1600)]), 16000);
+  // Horse 8 of a race run with eight, and the others in a trifecta behind it.
+  const eight = [bet('WIN', [8], 1000, 900), { ...bet('TRIFECTA', [8, 1], 1000, 20000), third: 2 }, bet('PLACE', [1], 1000, 200)];
+  assert.equal(mostPaid(eight), 9000 + 200000 + 2000);
 });
 
 test('dogs have a weight on the day and an age; horses do not', async () => {

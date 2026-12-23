@@ -233,18 +233,18 @@ export async function setRules(
 
 /** Adds a dog or a horse, or changes the one called `name`. */
 export async function saveAnimal(db: Db, admin: Admin, now: number, sport: Sport, name: string | null, animal: Animal) {
-  const { one, many, field, number } = SPORTS[sport];
+  const { one, many, number } = SPORTS[sport];
   if (!/^[\p{L}\d][\p{L}\d '’-]{1,23}$/u.test(animal.name)) {
     throw new AdminError(`A ${one}’s name needs 2 to 24 letters, numbers, spaces, hyphens or apostrophes.`);
   }
   for (const value of [animal.speed, animal.acceleration, animal.stamina, animal.consistency]) {
     if (!Number.isInteger(value) || value < 50 || value > 100) throw new AdminError('Ratings must be whole numbers from 50 to 100.');
   }
-  if (!Number.isInteger(animal.trapPreference) || animal.trapPreference < 1 || animal.trapPreference > field) {
-    throw new AdminError(`The favourite ${number === 'Trap' ? 'trap' : 'gate'} must be from 1 to ${field}.`);
-  }
   return act(db, admin, now, async (db) => {
-    const { animals } = (await nextRules(db, sport)).rules;
+    const { animals, field } = (await nextRules(db, sport)).rules;
+    if (!Number.isInteger(animal.trapPreference) || animal.trapPreference < 1 || animal.trapPreference > field) {
+      throw new AdminError(`The favourite ${number === 'Trap' ? 'trap' : 'gate'} must be from 1 to ${field}.`);
+    }
     const at = name === null ? animals.length : animals.findIndex((other) => other.name === name);
     if (at === -1) throw new AdminError(`That ${one} is no longer there.`);
     if (animals.some((other, i) => i !== at && other.name.toLowerCase() === animal.name.toLowerCase())) {

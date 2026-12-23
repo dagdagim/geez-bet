@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { openDatabase, type Connection, type Db } from '../lib/db.ts';
+import { openDatabase, type Connection, type Db, type Source } from '../lib/db.ts';
 import { saveHouse } from '../lib/house.ts';
 import type { Selection } from '../lib/sports.ts';
 import { sellTicket } from '../lib/tickets.ts';
@@ -7,7 +7,10 @@ import { sellTicket } from '../lib/tickets.ts';
 export const START_BALANCE = 100_000;
 
 /** An empty PostgreSQL inside this process. It has one connection, so transactions wait for each other. */
-export async function emptyDatabase() {
+export const emptyDatabase = async () => openDatabase(await liteSource());
+
+/** The same, before it is opened. Open it again to run steps that were taken off. */
+export async function liteSource(): Promise<Source> {
   const lite = await PGlite.create({ parsers: { 20: Number, 1700: Number } });
   const asks: Connection = {
     async query(sql, values) {
@@ -16,7 +19,7 @@ export async function emptyDatabase() {
     },
   };
   let queue: Promise<unknown> = Promise.resolve();
-  return openDatabase({
+  return {
     ...asks,
     use(work) {
       const done = queue.then(() => work(asks));
@@ -24,7 +27,7 @@ export async function emptyDatabase() {
       return done;
     },
     close: () => lite.close(),
-  });
+  };
 }
 
 /** One where new accounts get credits to play with. */

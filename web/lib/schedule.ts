@@ -30,10 +30,11 @@ const programmeAt = (all: Programme[], now: number) => all.find((p) => p.startsA
 const lengthOf = (p: Programme) => raceLength(sportOf(p.firstId), p);
 const raceIn = (p: Programme, now: number) => p.firstId + Math.floor((now - p.startsAt) / lengthOf(p));
 function rulesIn({ firstId, betting, results, card }: Programme): Rules {
-  // Rules saved before there were horses call the animals dogs.
-  const { dogs, animals = dogs, margins } = JSON.parse(card);
+  const sport = sportOf(firstId);
+  // Rules saved before there were horses call the animals dogs, and those saved before the field was in them ran 8 horses.
+  const { dogs, animals = dogs, margins, field = sport === 'horses' ? 8 : 6 } = JSON.parse(card);
   // Rules saved before a kind of bet existed have no margin for it.
-  return { betting, results, animals, margins: { ...DEFAULT_RULES[sportOf(firstId)].margins, ...margins } };
+  return { betting, results, animals, field, margins: { ...DEFAULT_RULES[sport].margins, ...margins } };
 }
 function scheduleIn(all: Programme[], raceId: number): Schedule {
   const programme = programmeOf(all, raceId);

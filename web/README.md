@@ -14,7 +14,7 @@ nobody bets on a real race.
 Dog races are at `/`, horse races at `/horses` and Keno at `/keno`. Small cards at the bottom of each game lead to the
 other two.
 
-The bets on a race are the usual ones at a real track. Six dogs run in a dog race and eight horses in a horse race.
+The bets on a race are the usual ones at a real track. Six dogs run in a dog race, and six horses in a horse race (races before the change had eight).
 
 | Bet | Runners | Wins when | Dogs | Horses |
 | --- | --- | --- | --- | --- |
