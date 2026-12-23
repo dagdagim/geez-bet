@@ -3,14 +3,16 @@
 import { BetError, settleBets } from './betting.ts';
 import type { Db, Queries } from './db.ts';
 import { localTime, startOfDay, zoneOffset } from './format.ts';
+import { FIRST_SPIN } from './spin-rules.ts';
 import { FIRST_HORSE_RACE } from './sports.ts';
 import { readTickets, TICKETS, type Ticket } from './tickets.ts';
 
 /** What a ticket was for. */
-export type Kind = 'dogs' | 'horses' | 'keno';
-export const KINDS: Kind[] = ['dogs', 'horses', 'keno'];
-export const KIND_NAME: Record<Kind, string> = { dogs: 'Dog racing', horses: 'Horse racing', keno: 'Keno' };
-const KIND = `CASE WHEN tickets.draw_id IS NOT NULL THEN 'keno' WHEN tickets.race_id >= ${FIRST_HORSE_RACE} THEN 'horses' ELSE 'dogs' END`;
+export type Kind = 'dogs' | 'horses' | 'keno' | 'spin';
+export const KINDS: Kind[] = ['dogs', 'horses', 'keno', 'spin'];
+export const KIND_NAME: Record<Kind, string> = { dogs: 'Dog racing', horses: 'Horse racing', keno: 'Keno', spin: 'Spin' };
+const KIND = `CASE WHEN tickets.draw_id >= ${FIRST_SPIN} THEN 'spin' WHEN tickets.draw_id IS NOT NULL THEN 'keno'
+  WHEN tickets.race_id >= ${FIRST_HORSE_RACE} THEN 'horses' ELSE 'dogs' END`;
 export const isKind = (kind: unknown): kind is Kind => KINDS.includes(kind as Kind);
 
 /** Cash in and out. `net` is what should be in the drawer: what came in, less what went out. */

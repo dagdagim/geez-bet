@@ -2,8 +2,8 @@
 // winnings go into it when the race or draw ends. The customer is paid in cash at that place, once per ticket.
 import { randomInt } from 'node:crypto';
 import {
-  BetError, checkBets, checkKeno, keepRace, openBets, readBets, recordBets, recordKeno, refund, settleBets,
-  type Bet, type KenoBet, type KenoLine, type RaceBet,
+  BetError, checkBets, checkKeno, checkSpin, keepRace, openBets, readBets, recordBets, recordKeno, recordSpin, refund, settleBets,
+  type Bet, type KenoBet, type KenoLine, type RaceBet, type SpinBet, type SpinLine,
 } from './betting.ts';
 import type { Db, Queries } from './db.ts';
 import { localTime } from './format.ts';
@@ -13,6 +13,8 @@ import { drawNumber, drawSchedule, mostKeno } from './keno-rules.ts';
 import { mostPaid, payout } from './payout.ts';
 import type { Schedule } from './racing.ts';
 import { scheduleOf, schedulesOf } from './schedule.ts';
+import { keepSpin } from './spin.ts';
+import { isSpin, mostSpin, spinNumber, spinSchedule } from './spin-rules.ts';
 import { raceName, sportOf, type Selection } from './sports.ts';
 import { isTicketCode } from './ticket-code.ts';
 
@@ -94,6 +96,22 @@ export async function sellKeno(db: Db, userId: number, drawId: number, lines: Ke
   return findTicket(db, userId, code, now);
 }
 
+export async function sellSpin(db: Db, userId: number, spinId: number, lines: SpinLine[], now: number) {
+  countLines(lines);
+  const code = await db.transaction(async (db) => {
+    await mustBeAllowed(db, userId, 'spin');
+    const { spin, lines: bets } = await checkSpin(db, spinId, lines, now);
+    await keepSpin(db, spin);
+    const ticket = await makeTicket(db, userId, 'draw_id', spinId, bets, now);
+    await recordSpin(db, userId, spinId, ticket.id, now, bets);
+    return ticket.code;
+  });
+  return findTicket(db, userId, code, now);
+}
+
+/** When a ticket's race, draw or spin happens. */
+export const drawTimes = (drawId: number) => (isSpin(drawId) ? spinSchedule(drawId) : drawSchedule(drawId));
+
 /** One of this player's own tickets. Another place's ticket is refused, as the winnings went to their account. */
 export async function findTicket(db: Db, userId: number, code: string, now: number): Promise<Ticket> {
   await settleBets(db, now);
@@ -113,12 +131,12 @@ export async function readTickets(db: Queries, rows: Record<string, unknown>[]):
   const bets = await readBets(db, found);
   return rows.map((row) => readTicket(
     row, bets.filter((_, i) => found[i].ticket_id === row.id),
-    row.draw_id === null ? schedule(Number(row.race_id)) : drawSchedule(Number(row.draw_id)),
+    row.draw_id === null ? schedule(Number(row.race_id)) : drawTimes(Number(row.draw_id)),
   ));
 }
 
 function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, closesAt }: Schedule): Ticket {
-  const keno = row.draw_id !== null;
+  const drawId = row.draw_id === null ? null : Number(row.draw_id);
   const due = bets.reduce((sum, bet) => sum + bet.paid, 0);
   const state = (): TicketState => {
     if (row.cancelled) return 'CANCELLED';
@@ -129,16 +147,16 @@ function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, close
   };
   return {
     code: String(row.code),
-    event: keno ? `Keno ${drawNumber(Number(row.draw_id))}` : raceName(Number(row.race_id)),
+    event: drawId === null ? raceName(Number(row.race_id)) : isSpin(drawId) ? `Spin ${spinNumber(drawId)}` : `Keno ${drawNumber(drawId)}`,
     closesAt,
     starts: localTime(startsAt),
     sold: localTime(Number(row.sold_at)),
     place: String(row.place),
     bets,
     staked: bets.reduce((sum, bet) => sum + bet.stake, 0),
-    most: keno
-      ? mostKeno((bets as KenoBet[]).map((bet) => ({ picks: bet.picks, top: payout(bet.stake, bet.odds) })))
-      : mostPaid(bets as RaceBet[]),
+    most: drawId === null
+      ? mostPaid(bets as RaceBet[])
+      : (isSpin(drawId) ? mostSpin : mostKeno)((bets as (KenoBet | SpinBet)[]).map((bet) => ({ picks: bet.picks, top: payout(bet.stake, bet.odds) }))),
     state: state(),
     due,
     paidOn: row.paid_at === null ? null : localTime(Number(row.paid_at)),
@@ -161,7 +179,7 @@ export async function payTicket(db: Db, userId: number, code: string, now: numbe
 export async function cancelTicket(db: Db, userId: number, code: string, now: number) {
   await db.transaction(async (db) => {
     const row = await db.get('SELECT * FROM tickets WHERE code = $1 AND user_id = $2 AND paid_at IS NULL', code, userId);
-    const schedule = row && (row.draw_id === null ? await scheduleOf(db, Number(row.race_id)) : drawSchedule(Number(row.draw_id)));
+    const schedule = row && (row.draw_id === null ? await scheduleOf(db, Number(row.race_id)) : drawTimes(Number(row.draw_id)));
     if (!schedule || now >= schedule.closesAt) {
       throw new BetError('A ticket can only be cancelled before betting closes.');
     }

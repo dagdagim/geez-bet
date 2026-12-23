@@ -1,7 +1,7 @@
 # GreyHouse
 
-Greyhound races, horse races and Keno for betting places. A dog race runs every 4½ minutes, with 4 minutes of betting, and a horse race every 2
-minutes, unless an admin changes the timing, and there is a Keno draw every 3 minutes. The races are made up by the site:
+Greyhound races, horse races, Keno and a Spin wheel for betting places. A dog race runs every 4½ minutes, with 4 minutes of betting, and a horse race every 2
+minutes, unless an admin changes the timing, and there is a Keno draw and a spin every 3 minutes. The races are made up by the site:
 nobody bets on a real race.
 
 - **Admin** (`/admin`) controls everything: races, timing, odds, dogs, accounts, balances, bets, settings, and a log of
@@ -11,8 +11,8 @@ nobody bets on a real race.
   and the player hands over the cash.
 - **Anyone else** who opens the site gets the odds and the races, for a TV on the wall.
 
-Dog races are at `/`, horse races at `/horses` and Keno at `/keno`. Small cards at the bottom of each game lead to the
-other two.
+Dog races are at `/`, horse races at `/horses`, Keno at `/keno` and Spin at `/spin`. Small cards at the bottom of each game lead to the
+others.
 
 The bets on a race are the usual ones at a real track. Six dogs run in a dog race, and six horses in a horse race (races before the change had eight).
 
@@ -32,7 +32,12 @@ theirs come up, and is printed on the ticket. Tickets, scanning, balances and fi
 admin Keno page an admin sets the house's share and the largest stake, and can make a draw void. A voice calls each
 number as it is drawn.
 
-**Asking for a game**: every place can sell dog races. Horse races and Keno each need the admin's approval. A place asks
+**Spin** (`/spin`): a wheel with the numbers 0 to 36, red, black and a green zero. A bet on one number pays 36 times the
+stake; red or black, odd or even pay 2 times, and a dozen (1 to 12, 13 to 24, 25 to 36) pays 3 times. Zero loses every bet
+but a bet on zero. Betting is open for 2½ minutes, then the ball is spun. On the admin Spin page an admin sets the
+largest stake, switches betting off, and can make a spin void.
+
+**Asking for a game**: every place can sell dog races. Horse races, Keno and Spin each need the admin's approval. A place asks
 on that game's page, for one or both, and the admin approves or refuses on the admin Requests page, on the place's
 account page, or in the Telegram group. An admin can stop a game for a place later; tickets it has sold are still paid.
 
@@ -144,7 +149,9 @@ Vercel's free plan is for personal, non-commercial sites only.
 - `lib/racing.ts`, `lib/payout.ts`: odds, draw and bet rules
 - `lib/schedule.ts`: which race is on, and the rules it runs by
 - `lib/keno-rules.ts`, `lib/keno.ts`: when Keno draws are, what they pay, and their numbers
-- `lib/games.ts`, `lib/game-access.ts`: which places may sell horse races and Keno
+- `lib/spin-rules.ts`, `lib/spin.ts`: when spins are, what they pay, and their numbers
+- `lib/spin-view.ts`, `lib/spin-sound.ts`: the wheel and ball, and their sound
+- `lib/games.ts`, `lib/game-access.ts`: which places may sell horse races, Keno and Spin
 - `lib/betting.ts`: checking bets, payouts and refunds
 - `lib/house.ts`: stake limits and the other settings
 - `lib/read-barcode.ts`: reading a barcode with a phone's camera, using [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (MIT)
@@ -203,6 +210,9 @@ python keno_voice_am.py ../public/keno/numbers-am.mp3 ../lib/keno-clips-am.json 
 - The hooves and the starting bell were made for this site.
 - The stadium, traps, starting gate, rail and winning post were modelled and rendered for this site in Blender. `sand`, `grass` and
   the concrete and metal surfaces are from [Poly Haven](https://polyhaven.com) (CC0).
+- The Spin wheel was modelled and rendered for this site in Blender: in `art/`, run `wheel.py both`. It renders
+  `render/wheel-bowl.png` and `wheel-rotor.png`, kept as WebP in `public/spin`; the rotor turns on top of the bowl in the browser. The sound of
+  the ball is made in the browser, and the Keno caller's voice calls the number.
 - The commentator and the English Keno caller are a synthetic voice, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0).
 - The Amharic Keno caller is a synthetic voice too: OmniVoice Amharic (Apache 2.0) with the Higgs Audio v2 tokenizer.
   Built with Higgs Materials licensed from Boson AI USA, Inc., Copyright Boson AI USA, Inc., All Rights Reserved and Meta Llama 3 licensed under the Meta Llama 3 Community License, Copyright Meta Platforms, Inc., All Rights Reserved. Keep this credit in the site footer.

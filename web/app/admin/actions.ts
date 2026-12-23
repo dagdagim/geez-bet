@@ -7,7 +7,7 @@ import type { FormState } from '@/app/actions';
 import type { Role } from '@/lib/accounts';
 import {
   acceptDeposit, addAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveAnimal, setBlocked, setHouse, setKeno,
-  setAccess, setPaused, setRole, setRules, voidBet, voidDraw, voidRace,
+  setAccess, setPaused, setRole, setRules, setSpin, voidBet, voidDraw, voidRace, voidSpin,
 } from '@/lib/admin';
 import { getDb, type Db } from '@/lib/db';
 import { isGame } from '@/lib/games';
@@ -62,6 +62,14 @@ export async function saveKeno(_: FormState, form: FormData) {
   return run((db, admin, now) =>
     setKeno(db, admin, now, { open: form.get('open') === 'on', share: number(form, 'share'), maxStake: money(form, 'maxStake') }),
   );
+}
+
+export async function cancelSpin(_: FormState, form: FormData) {
+  return run((db, admin, now) => voidSpin(db, admin, now, id(form)));
+}
+
+export async function saveSpin(_: FormState, form: FormData) {
+  return run((db, admin, now) => setSpin(db, admin, now, { open: form.get('open') === 'on', maxStake: money(form, 'maxStake') }));
 }
 
 /** Answers a place that asked to sell a game, or changes its mind about one later. */

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTran
 import { cancel, check, pay, type TicketReply } from '@/app/ticket-actions';
 import { credits, TICKET_STATE } from '@/lib/format';
 import type { Rights } from '@/lib/games';
-import type { KenoRoom, Room } from '@/lib/room';
+import type { KenoRoom, Room, SpinRoom } from '@/lib/room';
 import { paperWidth } from '@/lib/paper-width';
 import { SPORTS, type Sport } from '@/lib/sports';
 import type { Ticket, Till } from '@/lib/tickets';
@@ -13,11 +13,12 @@ import { GameCards } from './GameCard';
 import { GameRequest } from './GameRequest';
 import { KenoTable } from './KenoTable';
 import { RaceRoom } from './RaceRoom';
+import { SpinTable } from './SpinTable';
 import { groupCode, TicketPaper } from './TicketPaper';
 import { Waiting } from './Waiting';
 
 /** `race` is null while racing is paused. */
-type Game = { sport: Sport; race: Room | null } | { keno: KenoRoom };
+type Game = { sport: Sport; race: Room | null } | { keno: KenoRoom } | { spin: SpinRoom };
 /** `rights` says which games this place may sell. */
 type Props = { game: Game; rights: Rights; now: number; recent: Ticket[]; till: Till };
 
@@ -73,7 +74,11 @@ export function Desk({ game, rights, now, recent, till }: Props) {
         </dl>
       </div>
 
-      {'keno' in game ? (
+      {'spin' in game ? (
+        rights.spin === 'ALLOWED'
+          ? <SpinTable room={game.spin} signedIn rights={rights} onSold={onSold} />
+          : <SpinTable room={game.spin} signedIn rights={rights} intro={<GameRequest game="spin" rights={rights} />} />
+      ) : 'keno' in game ? (
         rights.keno === 'ALLOWED'
           ? <KenoTable room={game.keno} signedIn rights={rights} onSold={onSold} />
           : <KenoTable room={game.keno} signedIn rights={rights} intro={<GameRequest game="keno" rights={rights} />} />

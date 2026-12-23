@@ -1,11 +1,13 @@
-// What the race and Keno pages are allowed to show at a given moment.
-import { drawBets, getRaces, raceBets, voidRaces, type KenoBet, type RaceBet } from './betting.ts';
+// What the race, Keno and Spin pages are allowed to show at a given moment.
+import { drawBets, getRaces, raceBets, spinBets, voidRaces, type KenoBet, type RaceBet, type SpinBet } from './betting.ts';
 import type { Queries } from './db.ts';
 import { getHouse } from './house.ts';
 import { getDraws, getKenoRules, voidDraws } from './keno.ts';
 import { drawIdAt, drawNumber, drawSchedule } from './keno-rules.ts';
 import type { PairPrice, RaceResult, Runner, Schedule } from './racing.ts';
 import { raceIdAt, scheduleOf } from './schedule.ts';
+import { getSpinRules, getSpins } from './spin.ts';
+import { spinIdAt, spinNumber, spinSchedule } from './spin-rules.ts';
 import { raceName, SPORTS, type Condition, type Sport } from './sports.ts';
 
 export type PublicRunner = Omit<Runner, 'chance'>;
@@ -129,5 +131,53 @@ export async function buildKeno(db: Queries, user: { id: number; balance: number
     user: user && { balance: user.balance },
     bets: user ? await drawBets(db, user.id, id) : [],
     lastBets: user ? await drawBets(db, user.id, id - 1) : [],
+  };
+}
+
+export type SpinRoom = Schedule & {
+  now: number;
+  id: number;
+  number: number;
+  hash: string;
+  /** Where the ball stops. Null until the spin starts. */
+  result: number | null;
+  settled: boolean;
+  void: boolean;
+  betting: boolean;
+  stakes: { min: number; max: number };
+  /** The spins before this one, latest first. */
+  before: { id: number; number: number; void: boolean; result: number }[];
+  user: { balance: number } | null;
+  bets: SpinBet[];
+  /** Bets on the spin before this one. */
+  lastBets: SpinBet[];
+};
+
+/** Spins shown on the page, with the latest results. */
+const SPINS_BEFORE = 12;
+
+export async function buildSpin(db: Queries, user: { id: number; balance: number } | null, now: number): Promise<SpinRoom> {
+  const id = spinIdAt(now);
+  const house = await getHouse(db);
+  const rules = await getSpinRules(db);
+  const ids = Array.from({ length: SPINS_BEFORE + 1 }, (_, i) => id - i);
+  const spins = await getSpins(db, ids);
+  const voids = await voidDraws(db, ids);
+  const schedule = spinSchedule(id);
+  return {
+    ...schedule,
+    now,
+    id,
+    number: spinNumber(id),
+    hash: spins.get(id)!.hash,
+    result: now >= schedule.startsAt && !voids.has(id) ? spins.get(id)!.number : null,
+    settled: now >= schedule.settlesAt,
+    void: voids.has(id),
+    betting: house.betting && rules.open,
+    stakes: { min: house.minStake, max: rules.maxStake },
+    before: ids.slice(1).map((id) => ({ id, number: spinNumber(id), void: voids.has(id), result: spins.get(id)!.number })),
+    user: user && { balance: user.balance },
+    bets: user ? await spinBets(db, user.id, id) : [],
+    lastBets: user ? await spinBets(db, user.id, id - 1) : [],
   };
 }

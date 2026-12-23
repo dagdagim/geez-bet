@@ -13,7 +13,7 @@ import { START_BALANCE, testDatabase } from './helpers.ts';
 const RACE = 20_000_000;
 const line = (first: number, stake = 1000) => ({ type: 'WIN', first, second: null, stake }) as const;
 
-const trapOf = (bet: Bet) => (bet.type === 'KENO' ? null : bet.first);
+const trapOf = (bet: Bet) => ('first' in bet ? bet.first : null);
 
 async function setup() {
   const db = await testDatabase();

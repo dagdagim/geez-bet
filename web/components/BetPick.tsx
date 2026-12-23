@@ -1,6 +1,7 @@
 import type { Bet } from '@/lib/betting';
 import { BET_TYPE, credits, decimal } from '@/lib/format';
 import { payout } from '@/lib/payout';
+import { colourOf, spotName, type Spot } from '@/lib/spin-rules';
 import { runnersOf, sportOf } from '@/lib/sports';
 import { Trap } from './Trap';
 
@@ -8,8 +9,23 @@ export const Ball = ({ n, hit }: { n: number; hit?: boolean }) => (
   <span className={hit ? 'ball ball-hit' : 'ball'}>{n}{hit && <span className="unseen"> came up</span>}</span>
 );
 
+/** A number or a group on the Spin table, in its colour. */
+export function SpotChip({ spot }: { spot: Spot }) {
+  const colour = spot.startsWith('N') ? colourOf(Number(spot.slice(1))) : spot === 'RED' ? 'red' : spot === 'BLACK' ? 'black' : 'plain';
+  return <span className={`spot spot-${colour}`}>{spotName(spot)}</span>;
+}
+
 /** What a bet is on: the dogs or horses, or the numbers with the ones that came up marked. */
 export function BetPick({ bet }: { bet: Bet }) {
+  if (bet.type === 'SPIN') {
+    return (
+      <span className="bet-pick">
+        <span className="bet-type">Spin</span>
+        <SpotChip spot={bet.spot} />
+        {bet.number !== null && <span>ball on {spotName(`N${bet.number}`)}</span>}
+      </span>
+    );
+  }
   if (bet.type === 'KENO') {
     return (
       <span className="bet-pick">

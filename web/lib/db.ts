@@ -237,6 +237,27 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
     await changeRules(db, 'horses', now, { field: 6 });
     if ((await nextRules(db, 'dogs')).rules.betting !== 240_000) await changeRules(db, 'dogs', now, { betting: 240_000 });
   },
+  `
+  -- Spin, a roulette wheel: its spins are kept with the Keno draws, and a bet keeps the numbers it wins on. Spin, motorbike
+  -- races and car races are asked for like Keno. The old checks are found by what they say, as they were never named.
+  DO $$
+  DECLARE c record;
+  BEGIN
+    FOR c IN SELECT conrelid::regclass AS t, conname FROM pg_constraint WHERE contype = 'c' AND (
+      (conrelid = 'bets'::regclass AND pg_get_constraintdef(oid) LIKE '%KENO%')
+      OR (conrelid = 'game_access'::regclass AND pg_get_constraintdef(oid) LIKE '%keno%'))
+    LOOP
+      EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', c.t, c.conname);
+    END LOOP;
+  END $$;
+  ALTER TABLE bets
+    ADD CONSTRAINT bets_type_check
+      CHECK (type IN ('WIN', 'PLACE', 'SHOW', 'QUINELLA', 'EXACTA', 'TRIFECTA', 'KENO', 'SPIN')),
+    ADD CONSTRAINT bets_draw_check CHECK ((type IN ('KENO', 'SPIN')) = (draw_id IS NOT NULL)
+      AND (type IN ('KENO', 'SPIN')) = (picks IS NOT NULL) AND (type IN ('KENO', 'SPIN')) = (first IS NULL));
+  ALTER TABLE game_access
+    ADD CONSTRAINT game_access_game_check CHECK (game IN ('horses', 'keno', 'spin', 'motorbikes', 'cars'));
+  `,
 ];
 
 const queries = ({ query }: Connection): Queries => ({

@@ -12,6 +12,8 @@ import { GAMES, type Access, type Game, type Rights } from './games.ts';
 import { drawIdAt, drawNumber, drawSchedule } from './keno-rules.ts';
 import type { Animal, Margins, Rules } from './racing.ts';
 import { changeRules, nextRules, raceIdAt, scheduleOf } from './schedule.ts';
+import { getSpin, getSpinRules, keepSpin, saveSpinRules, type SpinRules } from './spin.ts';
+import { spinIdAt, spinNumber, spinSchedule } from './spin-rules.ts';
 import { raceName, sportOf, SIZE, SPORTS, type BetType, type Sport } from './sports.ts';
 
 /** A change that can't be made, with a reason the admin can act on. */
@@ -170,6 +172,57 @@ export async function setKeno(db: Db, admin: Admin, now: number, rules: KenoRule
     await keepDraw(db, await getDraw(db, drawIdAt(now))); // what it pays never changes while people are betting on it
     await saveKenoRules(db, { open, share, maxStake });
     return `Set Keno to ${open ? 'on' : 'off'}, the house’s share to ${share}% and the largest stake to ${credits(maxStake)}.`;
+  });
+}
+
+// ------------------------------------------------------------------ spin
+
+/** The spin on now with what has been bet on it, and what Spin has earned. The number is left out, for admins too. */
+export async function spinBook(db: Db, now: number) {
+  await settleBets(db, now);
+  const id = spinIdAt(now);
+  const bets = (await db.get(
+    "SELECT count(*) AS bets, coalesce(sum(stake), 0) AS staked FROM bets WHERE draw_id = $1 AND status <> 'VOID'", id,
+  ))!;
+  const money = async (since: number) => readMoney(
+    (await db.get(`SELECT ${MONEY} FROM bets WHERE type = 'SPIN' AND status IN ('WON', 'LOST') AND placed_at >= $1`, since))!,
+  );
+  return {
+    id,
+    number: spinNumber(id),
+    schedule: spinSchedule(id),
+    void: (await voidDraws(db, [id])).has(id),
+    bets: Number(bets.bets),
+    staked: Number(bets.staked),
+    today: await money(startOfDay(now)),
+    all: await money(0),
+  };
+}
+
+/** Cancels the spin on now and returns every stake. Not possible once bets have been paid. */
+export async function voidSpin(db: Db, admin: Admin, now: number, spinId: number) {
+  return act(db, admin, now, async (db) => {
+    if (spinId !== spinIdAt(now) || now >= spinSchedule(spinId).settlesAt) {
+      throw new AdminError('That spin has already finished, so it can’t be made void.');
+    }
+    if ((await voidDraws(db, [spinId])).has(spinId)) throw new AdminError('That spin is already void.');
+    await keepSpin(db, await getSpin(db, spinId));
+    await db.run('UPDATE draws SET void = true WHERE id = $1', spinId);
+    const bets = await openBets(db, 'draw_id', spinId);
+    const total = await refund(db, bets);
+    return `Made spin ${spinNumber(spinId)} void. Refunded ${count(bets.length, 'bet')}, ${credits(total)} credits.`;
+  });
+}
+
+export async function setSpin(db: Db, admin: Admin, now: number, rules: SpinRules) {
+  const { open, maxStake } = rules;
+  if (!Number.isSafeInteger(maxStake) || maxStake > 99_999_999) throw new AdminError('Enter the largest stake as a number, such as 100.');
+  return act(db, admin, now, async (db) => {
+    if (maxStake < (await getHouse(db)).minStake) throw new AdminError('The largest stake can’t be below the smallest one on the Settings page.');
+    const before = await getSpinRules(db);
+    if (before.open === open && before.maxStake === maxStake) throw new AdminError('Nothing has changed.');
+    await saveSpinRules(db, { open, maxStake });
+    return `Set Spin to ${open ? 'on' : 'off'} and the largest stake to ${credits(maxStake)}.`;
   });
 }
 

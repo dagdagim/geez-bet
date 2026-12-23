@@ -10,7 +10,8 @@ import { askFor } from '@/lib/game-access';
 import { requirePlayer } from '@/lib/session';
 import type { Selection } from '@/lib/sports';
 import { showRequest } from '@/lib/telegram';
-import { cancelTicket, findTicket, payTicket, sellKeno, sellTicket, type Ticket } from '@/lib/tickets';
+import { isSpot, type Spot } from '@/lib/spin-rules';
+import { cancelTicket, findTicket, payTicket, sellKeno, sellSpin, sellTicket, type Ticket } from '@/lib/tickets';
 
 export type TicketReply = { ticket?: Ticket; error?: string };
 
@@ -49,6 +50,17 @@ export async function sellNumbers(drawId: number, lines: { picks: number[]; stak
   return reply((db, userId) => {
     const bets = lines.map(({ picks, stake }) => ({ picks: [...picks].map(Number), stake: readStake(stake) }));
     return sellKeno(db, userId, Number(drawId), bets, Date.now());
+  });
+}
+
+/** The same for Spin. */
+export async function sellSpots(spinId: number, lines: { spot: Spot; stake: string }[]) {
+  return reply((db, userId) => {
+    const bets = lines.map(({ spot, stake }) => {
+      if (!isSpot(spot)) throw new BetError('Pick a number or a group of numbers.');
+      return { spot, stake: readStake(stake) };
+    });
+    return sellSpin(db, userId, Number(spinId), bets, Date.now());
   });
 }
 

@@ -117,7 +117,7 @@ test('a place sells horse races only once the admin has approved it, and Keno is
   await assert.rejects(() => askFor(db, other, ['horses'], now), BetError);
   assert.equal(await countRequests(db), 2);
   await setAccess(db, admin, now, other, 'horses', true, true);
-  assert.deepEqual(await rightsOf(db, other), { horses: 'ALLOWED', keno: 'ASKED' });
+  assert.deepEqual(await rightsOf(db, other), { horses: 'ALLOWED', keno: 'ASKED', spin: 'NONE' });
   await sell();
   await setAccess(db, admin, now, other, 'keno', false, true);
   assert.equal(await accessTo(db, other, 'keno'), 'REFUSED');
@@ -134,7 +134,7 @@ test('a site that ran eight horses goes to six from the next race, and dogs get 
   const db = await openDatabase(source);
   // As the site was before: no field in the rules, and a minute of betting on dogs.
   await db.run("UPDATE programmes SET card = (card::jsonb - 'field')::text, betting = 60000");
-  await db.run('DELETE FROM steps WHERE id = 7');
+  await db.run('DELETE FROM steps WHERE id >= 7');
   const id = (await raceIdAt(db, 'horses', Date.now()))!;
   assert.equal((await getRace(db, id)).runners.length, 8);
 

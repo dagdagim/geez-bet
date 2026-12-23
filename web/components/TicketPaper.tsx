@@ -1,6 +1,7 @@
 import { barcode } from '@/lib/barcode';
 import { BET_TYPE, credits, decimal } from '@/lib/format';
 import { payout } from '@/lib/payout';
+import { spotName } from '@/lib/spin-rules';
 import { runnersOf, sportOf, SPORTS } from '@/lib/sports';
 import type { Ticket } from '@/lib/tickets';
 
@@ -23,7 +24,15 @@ export function TicketPaper({ ticket, copy, width }: { ticket: Ticket; copy: boo
       <p className="paper-race">{ticket.event}</p>
       <p>{ticket.starts}</p>
       <ul>
-        {ticket.bets.map((bet) => (bet.type === 'KENO' ? (
+        {ticket.bets.map((bet) => (bet.type === 'SPIN' ? (
+          <li key={bet.id}>
+            <strong>{bet.spot.startsWith('N') ? 'Number ' : ''}{spotName(bet.spot)}</strong>
+            <div className="paper-row">
+              <span>{credits(bet.stake)} at {decimal(bet.odds)}</span>
+              <span>wins {credits(payout(bet.stake, bet.odds))} birr</span>
+            </div>
+          </li>
+        ) : bet.type === 'KENO' ? (
           <li key={bet.id}>
             <strong>{bet.picks.length} {bet.picks.length === 1 ? 'number' : 'numbers'}, {credits(bet.stake)} birr</strong>
             <div className="paper-numbers">{bet.picks.map((n) => <span key={n}>{n}</span>)}</div>

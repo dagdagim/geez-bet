@@ -426,6 +426,94 @@ button.keno-cell:disabled { color: var(--muted); }
 }
 .game-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 
+/* Spin: the wheel on its felt, the table to bet on, and the spin over the whole window */
+.spin-felt {
+  display: grid; grid-template-columns: minmax(200px, 290px) minmax(0, 1fr); gap: 22px; align-items: center;
+  background: radial-gradient(130% 120% at 25% 20%, #1c6a42, #0b3a23 72%); color: #eef5ef;
+}
+.spin-felt h2 { color: #fff; }
+.spin-felt .muted { color: #cfe3d5; }
+.spin-wheel { display: block; width: 100%; aspect-ratio: 1; }
+.spin-wheel-small { filter: drop-shadow(0 12px 18px rgb(0 0 0 / 0.5)); }
+.spin-table-side { display: grid; gap: 10px; min-width: 0; }
+.spin-board {
+  display: grid; grid-template-columns: 1.15fr repeat(12, minmax(0, 1fr)); grid-auto-rows: minmax(40px, auto); gap: 3px;
+  padding: 6px; border: 2px solid rgb(255 255 255 / 0.7); border-radius: 6px; background: #0e4a2c;
+}
+.spin-cell {
+  position: relative; display: grid; place-items: center; min-width: 0; min-height: 40px; padding: 2px;
+  border: 1px solid rgb(255 255 255 / 0.5); border-radius: 3px; color: #fff; background: transparent;
+  font: 700 17px/1 var(--font-display), sans-serif; cursor: pointer; transition: box-shadow 120ms ease, transform 120ms ease;
+}
+span.spin-cell { cursor: default; }
+.spin-cell:disabled { cursor: default; }
+.spin-cell:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--accent); }
+.spin-cell:active:not(:disabled) { transform: scale(0.96); }
+.spin-red { background: #b3161c; }
+.spin-black { background: #17191e; }
+.spin-green { background: #0c7a3d; }
+.spin-zero { border-radius: 26px 3px 3px 26px; }
+.spin-outside { font-size: 15px; }
+.spin-on { box-shadow: inset 0 0 0 3px var(--accent); }
+.spin-on::after {
+  content: ''; position: absolute; right: 3px; bottom: 3px; width: 15px; height: 15px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff3b8, var(--accent) 50%, #d99a00); box-shadow: 0 2px 3px rgb(0 0 0 / 0.5);
+}
+.spin-won { box-shadow: inset 0 0 0 3px var(--accent), 0 0 14px var(--accent); }
+.spin-diamond { width: 30px; height: 20px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.spin-diamond-red { background: #d3242b; }
+.spin-diamond-black { background: #0a0b0d; }
+.spin-history { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.spin-history li {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff;
+  font: 700 16px/1 var(--font-display), sans-serif; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.35);
+}
+.spin-history li:first-child { box-shadow: inset 0 0 0 2px var(--accent); }
+.spin-history-small li { width: 30px; height: 30px; font-size: 14px; }
+.spin-number { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; font: 700 16px/1 var(--font-display), sans-serif; }
+.spot { display: inline-flex; align-items: center; min-height: 26px; padding: 2px 10px; border-radius: 999px; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.spot-red { background: #b3161c; color: #fff; }
+.spot-black { background: #17191e; color: #fff; }
+.spot-green { background: #0c7a3d; color: #fff; }
+.spot-plain { background: var(--sunken); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.spin-result {
+  display: grid; place-items: center; align-content: center; gap: 4px; width: clamp(130px, 13vw, 190px); aspect-ratio: 1; margin: 0 auto;
+  border: 4px solid rgb(255 255 255 / 0.85); border-radius: 50%; color: #fff; box-shadow: 0 10px 30px rgb(0 0 0 / 0.4);
+  animation: keno-pop 500ms ease-out;
+}
+.spin-result span { font: 700 clamp(56px, 5.6vw, 92px)/0.9 var(--font-display), sans-serif; }
+.spin-result small { font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.spin-stage {
+  display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(260px, 27vw); gap: 16px 24px; padding: 16px 24px 24px;
+  color: #fff; background: radial-gradient(110% 100% at 38% 45%, #15603a, #06200f 78%);
+}
+.spin-stage header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.spin-stage-wheel { display: grid; place-items: center; min-height: 0; min-width: 0; }
+.spin-stage-wheel .spin-wheel { width: min(100%, calc(100vh - 110px)); filter: drop-shadow(0 22px 34px rgb(0 0 0 / 0.55)); }
+.spin-side { display: grid; align-content: center; justify-items: center; gap: 24px; min-width: 0; }
+.spin-side .spin-history { justify-content: center; max-width: 320px; }
+.spin-side .stage-bets li { flex-wrap: wrap; justify-content: center; gap: 8px; background: rgb(0 0 0 / 0.32); }
+.game-card-spin { --from: #0e5232; }
+.game-card-spin .game-art { right: -14px; bottom: 34px; }
+.game-card-spin .game-art img { height: 132px; }
+@media (max-width: 900px) {
+  .spin-felt { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .spin-wheel-small { max-width: 240px; }
+  .spin-table-side { width: 100%; }
+  .spin-stage { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); padding: 12px; }
+  .spin-stage-wheel .spin-wheel { width: min(100%, calc(100vh - 330px)); }
+  .spin-side { gap: 12px; }
+  .spin-result { width: 110px; }
+  .spin-result span { font-size: 52px; }
+}
+@media (max-width: 600px) {
+  .spin-board { gap: 2px; padding: 4px; grid-auto-rows: minmax(36px, auto); }
+  .spin-cell { min-height: 36px; font-size: 13px; padding: 1px; }
+  .spin-outside { font-size: 11px; }
+  .spin-diamond { width: 22px; height: 15px; }
+  .game-card-spin .game-art img { height: 96px; }
+}
+
 /* The printed ticket, black on white and as wide as the paper */
 .paper { display: none; }
 @media print {

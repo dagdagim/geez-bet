@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 const LINKS = [
   ['/admin', 'Overview'], ['/admin/payments', 'Payments'], ['/admin/requests', 'Requests'], ['/admin/players', 'Accounts'],
   ['/admin/races', 'Dog races'], ['/admin/dogs', 'Dogs'], ['/admin/horse-races', 'Horse races'], ['/admin/horses', 'Horses'],
-  ['/admin/keno', 'Keno'], ['/admin/bets', 'Bets'], ['/admin/settings', 'Settings'], ['/admin/log', 'Log'],
+  ['/admin/keno', 'Keno'], ['/admin/spin', 'Spin'], ['/admin/bets', 'Bets'], ['/admin/settings', 'Settings'], ['/admin/log', 'Log'],
 ];
 
 /** `waiting` is how many requests are waiting for an answer, by the name of the link. */

@@ -6,6 +6,7 @@ import { listBets } from '@/lib/betting';
 import { getDb } from '@/lib/db';
 import { credits, raceTime } from '@/lib/format';
 import { drawNumber, drawSchedule } from '@/lib/keno-rules';
+import { spinNumber, spinSchedule } from '@/lib/spin-rules';
 import { schedulesOf } from '@/lib/schedule';
 import { currentUser } from '@/lib/session';
 import { raceName } from '@/lib/sports';
@@ -40,7 +41,9 @@ export default async function BetsPage() {
             label={(bet) => {
               const [name, at, page] = bet.type === 'KENO'
                 ? [`Keno ${drawNumber(bet.drawId)}`, drawSchedule(bet.drawId), `/results/keno/${bet.drawId}`]
-                : [raceName(bet.raceId), schedule(bet.raceId), `/results/${bet.raceId}`];
+                : bet.type === 'SPIN'
+                  ? [`Spin ${spinNumber(bet.drawId)}`, spinSchedule(bet.drawId), `/results/spin/${bet.drawId}`]
+                  : [raceName(bet.raceId), schedule(bet.raceId), `/results/${bet.raceId}`];
               const label = `${name}, ${raceTime(at.startsAt)}`;
               return bet.status === 'OPEN' ? label : <Link href={page}>{label}</Link>;
             }}

@@ -6,6 +6,8 @@ import { drawIdAt, drawSchedule, hitsOf, lastDrawn, MAX_PICKS, NUMBERS } from '.
 import { isWinner, oddsFor, payout } from './payout.ts';
 import { createRace, quinellaPrices, type Race } from './racing.ts';
 import { lastFinished, raceIdAt, rulesOf, scheduleOf } from './schedule.ts';
+import { getSpinRules, getSpins, type Spin } from './spin.ts';
+import { FIRST_SPIN, isSpin, isSpot, lastSpun, numbersOf, spinIdAt, spinOdds, spinSchedule, spotOf, type Spot } from './spin-rules.ts';
 import { FIRST_HORSE_RACE, runnersOf, sportOf, SPORTS, type BetType, type Selection } from './sports.ts';
 
 type AnyBet = {
@@ -29,7 +31,16 @@ export type KenoBet = AnyBet & {
   /** Odds in hundredths for 0 hits, 1 hit, and so on. */
   pays: number[];
 };
-export type Bet = RaceBet | KenoBet;
+export type SpinBet = AnyBet & {
+  type: 'SPIN';
+  drawId: number;
+  /** What it is on, and the numbers that win it. */
+  spot: Spot;
+  picks: number[];
+  /** Where the ball stopped. Null until the bet is finished. */
+  number: number | null;
+};
+export type Bet = RaceBet | KenoBet | SpinBet;
 
 export class BetError extends Error {}
 
@@ -124,6 +135,46 @@ export async function recordKeno(
   }
 }
 
+export type SpinLine = { spot: Spot; stake: number };
+
+/** The same for Spin. */
+export async function checkSpin(db: Queries, spinId: number, lines: SpinLine[], now: number) {
+  const house = await getHouse(db);
+  const rules = await getSpinRules(db);
+  if (spinId !== spinIdAt(now) || now >= spinSchedule(spinId).closesAt) throw new BetError('Betting has closed for this spin.');
+  if (!house.betting || !rules.open) throw new BetError('Betting is switched off at the moment.');
+  if ((await voidDraws(db, [spinId])).has(spinId)) throw new BetError('This spin is void.');
+  const spin = (await getSpins(db, [spinId])).get(spinId)!;
+  return {
+    spin,
+    lines: lines.map(({ spot, stake }) => {
+      if (!isSpot(spot)) throw new BetError('Pick a number or a group of numbers.');
+      if (!Number.isSafeInteger(stake) || stake < house.minStake || stake > rules.maxStake) {
+        throw new BetError(`Stake must be between ${credits(house.minStake)} and ${credits(rules.maxStake)}.`);
+      }
+      const picks = numbersOf(spot);
+      return { picks, stake, odds: spinOdds(picks) };
+    }),
+  };
+}
+
+export async function recordSpin(
+  db: Queries, userId: number, spinId: number, ticketId: number, now: number, lines: { picks: number[]; stake: number; odds: number }[],
+) {
+  for (const { picks, stake, odds } of lines) {
+    await db.run(
+      `INSERT INTO bets (user_id, draw_id, type, picks, stake, odds, placed_at, ticket_id)
+       VALUES ($1, $2, 'SPIN', $3, $4, $5, $6, $7)`,
+      userId, spinId, picks, stake, odds, now, ticketId,
+    );
+  }
+}
+
+/** Keno draws and spins by their ids, each from its own kind. */
+async function drawsAndSpins(db: Queries, ids: number[]) {
+  return { draws: await getDraws(db, ids.filter((id) => !isSpin(id))), spins: await getSpins(db, ids.filter(isSpin)) };
+}
+
 const kenoOdds = (draw: Draw, picks: number[]) => draw.pays[picks.length][hitsOf(picks, draw.numbers).length];
 
 /** Writes down bets that checkBets has allowed. Call inside a transaction that has taken the stakes. */
@@ -155,19 +206,20 @@ export async function settleBets(db: Db, now: number, userId: number | null = nu
   const horses = await lastFinished(db, 'horses', now);
   const due = (db: Queries) => db.all(
     `SELECT * FROM bets WHERE status = 'OPEN'
-     AND (race_id <= $1 OR race_id BETWEEN $2 AND $3 OR draw_id <= $4)
+     AND (race_id <= $1 OR race_id BETWEEN $2 AND $3 OR draw_id <= $4 OR draw_id BETWEEN $6 AND $7)
      AND ($5::bigint IS NULL OR user_id = $5) ORDER BY id`,
-    dogs, FIRST_HORSE_RACE, horses, lastDrawn(now), userId,
+    dogs, FIRST_HORSE_RACE, horses, lastDrawn(now), userId, FIRST_SPIN, lastSpun(now),
   );
   if ((await due(db)).length === 0) return;
   await db.transaction(async (db) => {
     // Read again inside the transaction, in case another request has just paid them.
     const bets = await due(db);
     const races = await getRaces(db, idsIn(bets, 'race_id'));
-    const draws = await getDraws(db, idsIn(bets, 'draw_id'));
+    const { draws, spins } = await drawsAndSpins(db, idsIn(bets, 'draw_id'));
     /** What a bet pays, as odds in hundredths. */
     const earned = (bet: Record<string, unknown>) => {
       if (bet.type === 'KENO') return kenoOdds(draws.get(Number(bet.draw_id))!, bet.picks as number[]);
+      if (bet.type === 'SPIN') return (bet.picks as number[]).includes(spins.get(Number(bet.draw_id))!.number) ? Number(bet.odds) : 0;
       return isWinner(selectionOf(bet), races.get(Number(bet.race_id))!.result.order) ? Number(bet.odds) : 0;
     };
     for (const bet of bets) {
@@ -207,13 +259,18 @@ export const drawBets = async (db: Queries, userId: number, drawId: number) =>
     db, await db.all('SELECT * FROM bets WHERE user_id = $1 AND draw_id = $2 ORDER BY id DESC', userId, drawId),
   )) as KenoBet[];
 
+export const spinBets = async (db: Queries, userId: number, spinId: number) =>
+  (await readBets(
+    db, await db.all('SELECT * FROM bets WHERE user_id = $1 AND draw_id = $2 ORDER BY id DESC', userId, spinId),
+  )) as SpinBet[];
+
 /** Turns rows of the bets table into bets with the runners' names, or with the numbers that came up. */
 export async function readBets(db: Queries, rows: Record<string, unknown>[]): Promise<Bet[]> {
   if (rows.length === 0) return [];
   const raceIds = idsIn(rows, 'race_id');
   const races = raceIds.length > 0 ? await getRaces(db, raceIds) : new Map<number, Race>();
-  const draws = await getDraws(db, idsIn(rows, 'draw_id'));
-  return rows.map((row) => {
+  const { draws, spins } = await drawsAndSpins(db, idsIn(rows, 'draw_id'));
+  return rows.map((row): Bet => {
     const common = {
       id: Number(row.id),
       stake: Number(row.stake),
@@ -222,6 +279,12 @@ export async function readBets(db: Queries, rows: Record<string, unknown>[]): Pr
       paid: Number(row.paid),
       placedAt: Number(row.placed_at),
     };
+    if (row.type === 'SPIN') {
+      const spin: Spin = spins.get(Number(row.draw_id))!;
+      const picks = row.picks as number[];
+      const finished = common.status === 'WON' || common.status === 'LOST';
+      return { ...common, type: 'SPIN', drawId: spin.id, spot: spotOf(picks)!, picks, number: finished ? spin.number : null };
+    }
     if (row.type === 'KENO') {
       const draw = draws.get(Number(row.draw_id))!;
       const picks = row.picks as number[];

@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import type { Sport } from '@/lib/sports';
 
-const TABS = [['dogs', '/results', 'Dog races'], ['horses', '/results/horses', 'Horse races'], ['keno', '/results/keno', 'Keno']];
+const TABS = [
+  ['dogs', '/results', 'Dog races'], ['horses', '/results/horses', 'Horse races'], ['keno', '/results/keno', 'Keno'], ['spin', '/results/spin', 'Spin'],
+];
 
-export function ResultTabs({ game }: { game: Sport | 'keno' }) {
+export function ResultTabs({ game }: { game: Sport | 'keno' | 'spin' }) {
   return (
     <nav className="tabs" aria-label="Game">
       {TABS.map(([key, href, label]) => (

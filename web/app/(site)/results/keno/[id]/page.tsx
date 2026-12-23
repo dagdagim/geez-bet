@@ -7,10 +7,11 @@ import { getDb } from '@/lib/db';
 import { raceTime } from '@/lib/format';
 import { getDraw, voidDraws } from '@/lib/keno';
 import { drawNumber, drawSchedule } from '@/lib/keno-rules';
+import { isSpin } from '@/lib/spin-rules';
 
 type Props = { params: Promise<{ id: string }> };
 
-const isDrawId = (id: string) => /^\d{1,10}$/.test(id);
+const isDrawId = (id: string) => /^\d{1,10}$/.test(id) && !isSpin(Number(id)); // spins share the numbering
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
