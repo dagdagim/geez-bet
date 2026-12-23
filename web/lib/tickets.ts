@@ -103,10 +103,10 @@ export async function findTicket(db: Db, userId: number, code: string, now: numb
   return (await readTickets(db, [row]))[0];
 }
 
-const TICKETS = 'SELECT tickets.*, users.name AS place FROM tickets JOIN users ON users.id = user_id';
+export const TICKETS = 'SELECT tickets.*, users.name AS place FROM tickets JOIN users ON users.id = user_id';
 
 /** Turns rows of the tickets table into tickets with their bets. */
-async function readTickets(db: Queries, rows: Record<string, unknown>[]): Promise<Ticket[]> {
+export async function readTickets(db: Queries, rows: Record<string, unknown>[]): Promise<Ticket[]> {
   if (rows.length === 0) return [];
   const schedule = await schedulesOf(db);
   const found = await db.all('SELECT * FROM bets WHERE ticket_id = ANY($1) ORDER BY id', rows.map((row) => row.id));

@@ -5,6 +5,7 @@ import { cancel, check, pay, type TicketReply } from '@/app/ticket-actions';
 import { credits, TICKET_STATE } from '@/lib/format';
 import type { Rights } from '@/lib/games';
 import type { KenoRoom, Room } from '@/lib/room';
+import { paperWidth } from '@/lib/paper-width';
 import { SPORTS, type Sport } from '@/lib/sports';
 import type { Ticket, Till } from '@/lib/tickets';
 import { Answer } from './Answer';
@@ -19,20 +20,6 @@ import { Waiting } from './Waiting';
 type Game = { sport: Sport; race: Room | null } | { keno: KenoRoom };
 /** `rights` says which games this place may sell. */
 type Props = { game: Game; rights: Rights; now: number; recent: Ticket[]; till: Till };
-
-// The width of the printer's paper, kept in the browser as each computer has its own printer.
-const listeners = new Set<() => void>();
-const paperWidth = {
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  },
-  read: () => (localStorage.getItem('paper') === '58' ? (58 as const) : (80 as const)),
-  set(width: string) {
-    localStorage.setItem('paper', width);
-    listeners.forEach((listener) => listener());
-  },
-};
 
 /** A player's own page: the game, with printing, checking and paying tickets around it. */
 export function Desk({ game, rights, now, recent, till }: Props) {

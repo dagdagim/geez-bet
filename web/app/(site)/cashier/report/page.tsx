@@ -1,0 +1,56 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { CashierTabs } from '@/components/CashierTabs';
+import { CashTable } from '@/components/CashTable';
+import { isPeriod, report, type Period } from '@/lib/cashier';
+import { getDb } from '@/lib/db';
+import { credits, signed } from '@/lib/format';
+import { requirePlayer } from '@/lib/session';
+
+export const metadata: Metadata = { title: 'Quick report' };
+
+const NAME: Record<Period, string> = { day: 'Today', week: 'This week', month: 'This month' };
+
+export default async function ReportPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
+  const { id } = await requirePlayer();
+  const asked = (await searchParams).period;
+  const period: Period = isPeriod(asked) ? asked : 'day';
+  const { from, to, all, games, days } = await report(await getDb(), id, period, Date.now());
+  return (
+    <section className="panel page">
+      <CashierTabs here="report" />
+      <h1>Quick report</h1>
+      <div className="switch" role="group" aria-label="Period">
+        {(Object.keys(NAME) as Period[]).map((key) => (
+          <Link key={key} href={`/cashier/report?period=${key}`} className="switch-link" aria-current={key === period ? 'page' : undefined}>
+            {NAME[key]}
+          </Link>
+        ))}
+      </div>
+      <p className="muted">From {from} to {to}.</p>
+      <CashTable all={all} games={games} />
+      {period !== 'day' && (
+        <>
+          <h2>Day by day</h2>
+          {days.length === 0 ? <p className="muted">No tickets yet.</p> : (
+            <div className="scroll">
+              <table className="results">
+                <thead>
+                  <tr><th>Day</th><th className="num">Tickets</th><th className="num">Cash in</th><th className="num">Paid out</th><th className="num">In the drawer</th></tr>
+                </thead>
+                <tbody>
+                  {days.map((d) => (
+                    <tr key={d.day}>
+                      <td>{d.day}</td><td className="num">{d.tickets}</td><td className="num">{credits(d.taken)}</td>
+                      <td className="num">{credits(d.paid)}</td><td className="num">{signed(d.net)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

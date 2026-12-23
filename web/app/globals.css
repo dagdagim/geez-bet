@@ -351,6 +351,7 @@ button.keno-cell:disabled { color: var(--muted); }
   display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--night-line);
   border-radius: var(--radius); background: none; color: #fff;
 }
+.keno-controls .keno-language { width: auto; padding: 0 14px; font-weight: 600; }
 .keno-controls button:hover { background: var(--night-line); }
 .keno-stage .keno-board { grid-template-rows: repeat(8, minmax(0, 1fr)); gap: clamp(4px, 0.8vw, 10px); }
 .keno-stage .keno-cell {
@@ -599,3 +600,21 @@ input[type='file']:not([type='checkbox']) { padding: 9px 12px; }
   .payments > li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } [data-sound] { display: none !important; } }
+
+/* Cashier */
+.cashier-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px; }
+.cashier-button {
+  display: grid; gap: 6px; align-content: start; padding: 20px; border-radius: var(--radius); background: var(--night);
+  color: #fff; text-decoration: none; box-shadow: 0 6px 18px rgb(22 35 63 / 0.18); transition: transform 150ms ease, box-shadow 150ms ease;
+}
+.cashier-button:hover { color: #fff; transform: translateY(-2px); box-shadow: 0 10px 24px rgb(22 35 63 / 0.26); }
+.cashier-button svg { width: 30px; height: 30px; color: var(--accent); }
+.cashier-button strong { font: 700 24px/1.1 var(--font-display), sans-serif; }
+.cashier-button span { color: #c9d3e6; font-size: 15px; }
+.switch-link { padding: 6px 14px; border-radius: calc(var(--radius) - 2px); color: var(--muted); text-decoration: none; font-weight: 600; }
+.switch-link[aria-current] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.page > .switch { width: auto; justify-self: start; }
+.cash-total th, .cash-total td { border-top: 2px solid var(--ink); font-weight: 700; color: var(--ink); }
+.cash-big { display: grid; gap: 2px; }
+.cash-big span { color: var(--muted); }
+.cash-big strong { font: 700 40px/1.1 var(--font-display), sans-serif; }
