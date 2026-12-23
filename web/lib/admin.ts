@@ -5,8 +5,9 @@ import { getRace, isVoid, keepRace, openBets, readBets, refund, settleBets, type
 import { logCredits } from './credit-log.ts';
 import type { Db, Queries } from './db.ts';
 import { CREDITS_PER_BIRR, isUsed, PROMOTION_CREDITS_PER_BIRR, readReference } from './deposits.ts';
-import { credits, METHOD, startOfDay, zoneOffset } from './format.ts';
+import { credits, startOfDay, zoneOffset } from './format.ts';
 import { getHouse, saveHouse, type House } from './house.ts';
+import { describeAccount, listPayAccounts, MAX_PAY_ACCOUNTS, readPayAccount } from './pay-accounts.ts';
 import { getDraw, getKenoRules, keepDraw, saveKenoRules, voidDraws, type KenoRules } from './keno.ts';
 import { requestOf, rightsOf } from './game-access.ts';
 import { GAMES, type Access, type Game, type Rights } from './games.ts';
@@ -317,7 +318,7 @@ export async function saveAnimal(db: Db, admin: Admin, now: number, sport: Sport
 
 const SETTING: Record<keyof House, string> = {
   betting: 'taking bets', registration: 'new accounts', minStake: 'smallest stake',
-  maxStake: 'largest stake', startBalance: 'starting balance', telebirr: 'Telebirr number', cbe: 'CBE account',
+  maxStake: 'largest stake', startBalance: 'starting balance',
   announcement: 'announcement', promotion: 'the promotion (5 credits a birr)',
 };
 const say = (value: string | number | boolean) => {
@@ -336,9 +337,6 @@ export async function setHouse(db: Db, admin: Admin, now: number, change: Partia
     }
     if (after.minStake < 1 || after.minStake > after.maxStake) {
       throw new AdminError('The smallest stake must be above zero and no more than the largest.');
-    }
-    for (const account of [after.telebirr, after.cbe]) {
-      if (!/^(\+?\d{8,20})?$/.test(account)) throw new AdminError('Enter account numbers with digits only.');
     }
     if (after.announcement.length > 200) throw new AdminError('Keep the announcement under 200 letters.');
     const changed = (Object.keys(SETTING) as (keyof House)[]).filter((key) => before[key] !== after[key]);
@@ -444,6 +442,49 @@ export async function newPassword(db: Db, admin: Admin, now: number, id: number)
   return password;
 }
 
+// ------------------------------------------------------------------ accounts to pay into
+
+type Typed = { bank: string; number: string; holder: string };
+
+function checkAccount(typed: Typed) {
+  const account = readPayAccount(typed);
+  if (typeof account === 'string') throw new AdminError(account);
+  return account;
+}
+
+const typedOf = (row: Record<string, unknown>): Typed => ({ bank: String(row.bank), number: String(row.number), holder: String(row.holder) });
+
+export async function addPayAccount(db: Db, admin: Admin, now: number, typed: Typed) {
+  const account = checkAccount(typed);
+  return act(db, admin, now, async (db) => {
+    const listed = await listPayAccounts(db);
+    if (listed.length >= MAX_PAY_ACCOUNTS) throw new AdminError(`Players can choose from ${MAX_PAY_ACCOUNTS} accounts at most.`);
+    if (listed.some((a) => a.bank === account.bank && a.number === account.number)) throw new AdminError('That account is already listed.');
+    await db.run('INSERT INTO pay_accounts (bank, number, holder) VALUES ($1, $2, $3)', account.bank, account.number, account.holder);
+    return `Added the account ${describeAccount(account)} for players to pay into.`;
+  });
+}
+
+export async function editPayAccount(db: Db, admin: Admin, now: number, id: number, typed: Typed) {
+  const account = checkAccount(typed);
+  return act(db, admin, now, async (db) => {
+    const row = await db.get('SELECT bank, number, holder FROM pay_accounts WHERE id = $1', id);
+    if (!row) throw new AdminError('That account has been removed.');
+    const before = typedOf(row);
+    if (describeAccount(before) === describeAccount(account)) throw new AdminError('Nothing has changed.');
+    await db.run('UPDATE pay_accounts SET bank = $1, number = $2, holder = $3 WHERE id = $4', account.bank, account.number, account.holder, id);
+    return `Changed the account ${describeAccount(before)} to ${describeAccount(account)}.`;
+  });
+}
+
+export async function removePayAccount(db: Db, admin: Admin, now: number, id: number) {
+  return act(db, admin, now, async (db) => {
+    const row = await db.get('DELETE FROM pay_accounts WHERE id = $1 RETURNING bank, number, holder', id);
+    if (!row) throw new AdminError('That account has already been removed.');
+    return `Removed the account ${describeAccount(typedOf(row))}. Players can no longer pay into it.`;
+  });
+}
+
 // ------------------------------------------------------------------ payments
 
 /** The payment, if nobody has decided on it yet. */
@@ -453,7 +494,7 @@ async function waitingDeposit(db: Queries, id: number) {
   );
   if (!row) throw new AdminError('That payment has already been accepted or refused.');
   return {
-    userId: Number(row.user_id), name: String(row.name), method: METHOD[row.method as keyof typeof METHOD], rate: Number(row.rate),
+    userId: Number(row.user_id), name: String(row.name), method: String(row.method), rate: Number(row.rate),
   };
 }
 
@@ -481,6 +522,59 @@ export async function acceptDeposit(
     const promo = rate === CREDITS_PER_BIRR ? '' : ` with the promotion, ${rate} credits a birr`;
     await logCredits(db, userId, now, bought, 'DEPOSIT', null, `${method} payment ${reference}${promo}`);
     return `Accepted ${method} payment ${reference} from ${name}. ${credits(amount)} birr arrived, added ${credits(bought)} credits${promo}.`;
+  });
+}
+
+type PhoneEntry = {
+  /** Birr, in cents. */
+  amount: number;
+  /** The account the money went into, or null for cash and the like. */
+  account: number | null;
+  promotion: boolean;
+  note: string;
+};
+
+/** The account with this name, for forms where the admin types it. */
+export async function idOfName(db: Queries, name: string) {
+  const row = await db.get('SELECT id FROM users WHERE lower(name) = lower($1)', name.trim());
+  if (!row) throw new AdminError(name.trim() ? `There is no account called “${name.trim()}”.` : 'Enter the player’s name.');
+  return Number(row.id);
+}
+
+/** Every name but the admins’, for picking a player. */
+export const playerNames = async (db: Queries) =>
+  (await db.all("SELECT name FROM users WHERE role <> 'admin' ORDER BY lower(name)")).map((row) => String(row.name));
+
+/**
+ * Credits for a player who asked by phone. There is no transaction ID or screenshot: the admin has seen the money,
+ * or takes it on trust. It is kept as an accepted payment, so it shows with the others.
+ */
+export async function addPhonePayment(db: Db, admin: Admin, now: number, userId: number, entry: PhoneEntry) {
+  const { amount, account, promotion } = entry;
+  const note = entry.note.trim().slice(0, 200);
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new AdminError('Enter the birr the player paid, such as 500.');
+  if (amount > 10_000_000) throw new AdminError('That is more than 100,000 birr. Check the amount.');
+  if (account !== null && !Number.isSafeInteger(account)) throw new AdminError('Pick the account the money went into.');
+  return act(db, admin, now, async (db) => {
+    const name = await nameOf(db, userId);
+    let method = 'Cash or other';
+    if (account !== null) {
+      const row = await db.get('SELECT bank FROM pay_accounts WHERE id = $1', account);
+      if (!row) throw new AdminError('That account has been removed. Pick another.');
+      method = String(row.bank);
+    }
+    const rate = promotion ? PROMOTION_CREDITS_PER_BIRR : CREDITS_PER_BIRR;
+    const bought = amount * rate;
+    await db.run(
+      `INSERT INTO deposits (user_id, method, amount, status, credited, note, sent_at, decided_at, rate, account_id, added_by)
+       VALUES ($1, $2, $3, 'ACCEPTED', $4, $5, $6, $6, $7, $8, $9)`,
+      userId, method, amount, bought, note, now, rate, account, admin.id,
+    );
+    await db.run('UPDATE users SET balance = balance + $1 WHERE id = $2', bought, userId);
+    const promo = promotion ? ` with the promotion, ${rate} credits a birr` : '';
+    await logCredits(db, userId, now, bought, 'DEPOSIT', null, `${method} payment asked for by phone, added by ${admin.name}${promo}`);
+    return `Added ${credits(bought)} credits to ${name} for ${credits(amount)} birr (${method}), asked for by phone${promo}.`
+      + (note ? ` Note: ${note}` : '');
   });
 }
 

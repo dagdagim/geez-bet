@@ -5,10 +5,13 @@ import { ActionForm } from '@/components/ActionForm';
 import { Pager, readSearch, type Search } from '@/components/Pager';
 import { PaymentTable } from '@/components/PaymentTable';
 import { Waiting } from '@/components/Waiting';
-import { PAGE } from '@/lib/admin';
+import { PhonePayment } from '@/components/PhonePayment';
+import { PAGE, playerNames } from '@/lib/admin';
 import { getDb } from '@/lib/db';
 import { CREDITS_PER_BIRR, listDeposits, PROMOTION_CREDITS_PER_BIRR, type Deposit } from '@/lib/deposits';
-import { credits, localTime, METHOD } from '@/lib/format';
+import { credits, localTime } from '@/lib/format';
+import { getHouse } from '@/lib/house';
+import { listPayAccounts } from '@/lib/pay-accounts';
 import { requireAdmin } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Payments' };
@@ -18,6 +21,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
   const { page } = await readSearch(searchParams);
   const waiting = await listDeposits(await getDb(), { waiting: true }, PAGE);
   const done = await listDeposits(await getDb(), { waiting: false }, PAGE, (page - 1) * PAGE);
+  const db = await getDb();
+  const [accounts, house, players] = [await listPayAccounts(db), await getHouse(db), await playerNames(db)];
   return (
     <Waiting>
       <h1>Payments</h1>
@@ -28,13 +33,20 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
         ) : (
           <>
             <p>
-              Before you accept one, find it in your own Telebirr or CBE account. A screenshot can be faked.
+              Before you accept one, find it in your own account. A screenshot can be faked.
             </p>
             <ul className="payments">
               {waiting.map((payment) => <Payment key={payment.id} payment={payment} />)}
             </ul>
           </>
         )}
+      </section>
+      <section className="panel">
+        <h2>Add money for a phone request</h2>
+        <p className="muted">
+          When a player phones and asks for credits. No transaction ID or screenshot is needed, and the credits go on at once.
+        </p>
+        <PhonePayment accounts={accounts} promotion={house.promotion} players={players} />
       </section>
       <section className="panel">
         <h2>Finished</h2>
@@ -63,7 +75,7 @@ function Payment({ payment: p }: { payment: Deposit }) {
       <div>
         <p className="payment-sum">{credits(p.amount)} birr</p>
         <p>
-          <Link href={`/admin/players/${p.userId}`}>{p.player}</Link> paid with {METHOD[p.method]}. Sent{' '}
+          <Link href={`/admin/players/${p.userId}`}>{p.player}</Link> paid with {p.method}{p.paidTo && ` into ${p.paidTo}`}. Sent{' '}
           {localTime(p.sentAt)}. That buys {credits(p.amount * CREDITS_PER_BIRR)} credits, or{' '}
           {credits(p.amount * PROMOTION_CREDITS_PER_BIRR)} with the promotion.
           {p.rate !== CREDITS_PER_BIRR && ' It was sent while the promotion was on.'}
@@ -73,7 +85,7 @@ function Payment({ payment: p }: { payment: Deposit }) {
         )}
         <ActionForm
           action={acceptPayment} button="Accept and add credits" className="fields"
-          confirm={`Has this money arrived in your ${METHOD[p.method]} account? ${p.player} gets the credits at once.`}
+          confirm={`Has this money arrived in your ${p.method} account? ${p.player} gets the credits at once.`}
         >
           {who}
           <div>

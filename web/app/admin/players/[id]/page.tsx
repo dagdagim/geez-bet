@@ -3,10 +3,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { blockPlayer, changeBalance, changeRole, decideGame, givePassword } from '@/app/admin/actions';
 import { ActionForm } from '@/components/ActionForm';
+import { PhonePayment } from '@/components/PhonePayment';
 import { BetTable } from '@/components/BetTable';
 import { Pager, readSearch, type Search } from '@/components/Pager';
 import { getPlayer, listAllBets, PAGE } from '@/lib/admin';
 import { getDb } from '@/lib/db';
+import { getHouse } from '@/lib/house';
+import { listPayAccounts } from '@/lib/pay-accounts';
 import { credits, localTime, ROLE } from '@/lib/format';
 import { ALL_GAMES, GAMES } from '@/lib/games';
 import { requireAdmin } from '@/lib/session';
@@ -31,6 +34,8 @@ export default async function PlayerPage({ params, searchParams }: Props) {
   const { page } = await readSearch(searchParams);
   const bets = await listAllBets(await getDb(), now, { userId: id }, page);
   const who = <input type="hidden" name="id" value={id} />;
+  const accounts = await listPayAccounts(await getDb());
+  const { promotion } = await getHouse(await getDb());
   const { staked, paid } = player.money;
   return (
     <>
@@ -61,6 +66,13 @@ export default async function PlayerPage({ params, searchParams }: Props) {
             <input id="reason" name="reason" maxLength={200} autoComplete="off" />
           </div>
         </ActionForm>
+      </section>
+      <section className="panel">
+        <h2>Add money for a phone request</h2>
+        <p className="muted">
+          When {player.name} phones and asks for credits. Enter the birr they paid: no transaction ID or screenshot is needed.
+        </p>
+        <PhonePayment accounts={accounts} promotion={promotion} player={id} />
       </section>
       {player.role === 'player' && (
         <section className="panel">

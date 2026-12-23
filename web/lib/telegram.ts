@@ -4,7 +4,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { acceptDeposit, act, AdminError, refuseDeposit, setAccess } from './admin.ts';
 import type { Db, Queries } from './db.ts';
 import { CREDITS_PER_BIRR, imageType, PROMOTION_CREDITS_PER_BIRR, listDeposits, readScreenshot, type Deposit } from './deposits.ts';
-import { credits, METHOD, parseStake } from './format.ts';
+import { credits, parseStake } from './format.ts';
 import { requestOf, waitingRequests, type GameRequest } from './game-access.ts';
 import { GAMES, isGame, type Game } from './games.ts';
 
@@ -169,12 +169,13 @@ const getDeposit = async (db: Queries, id: number) => (await listDeposits(db, { 
 function describe(d: Deposit, by?: string) {
   const lines = [
     `Payment ${d.id} from ${d.player}`,
-    `${METHOD[d.method]}: ${credits(d.amount)} birr, for ${credits(d.amount * d.rate)} credits${d.rate === CREDITS_PER_BIRR ? '' : ' (promotion)'}`,
+    `${d.method}: ${credits(d.amount)} birr, for ${credits(d.amount * d.rate)} credits${d.rate === CREDITS_PER_BIRR ? '' : ' (promotion)'}`,
     `Transaction ID: ${d.reference ?? 'not given, see the screenshot'}`,
   ];
+  if (d.paidTo) lines.push(`Paid into: ${d.paidTo}`);
   if (d.status === 'PENDING') {
     if (d.sameAs) lines.push('', `WARNING: ${d.sameAs} sent the same transaction ID.`);
-    lines.push('', `Find the money in your ${METHOD[d.method]} account before you accept.`);
+    lines.push('', `Find the money in your ${d.method} account before you accept.`);
   } else {
     const who = by ? ` by ${by}` : '';
     lines.push('', d.status === 'ACCEPTED' ? `ACCEPTED${who}. Added ${credits(d.credited)} credits.` : `REFUSED${who}. ${d.note}`);

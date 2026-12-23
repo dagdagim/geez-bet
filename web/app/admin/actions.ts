@@ -6,7 +6,7 @@ import { after } from 'next/server';
 import type { FormState } from '@/app/actions';
 import type { Role } from '@/lib/accounts';
 import {
-  acceptDeposit, addAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveAnimal, setBlocked, setHouse, setKeno,
+  acceptDeposit, addAccount, addPayAccount, addPhonePayment, idOfName, editPayAccount, removePayAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveAnimal, setBlocked, setHouse, setKeno,
   setAccess, setPaused, setRole, setRules, setSpin, voidBet, voidDraw, voidRace, voidSpin,
 } from '@/lib/admin';
 import { getDb, type Db } from '@/lib/db';
@@ -117,12 +117,24 @@ export async function saveSettings(_: FormState, form: FormData) {
       minStake: money(form, 'minStake'),
       maxStake: money(form, 'maxStake'),
       startBalance: money(form, 'startBalance'),
-      telebirr: text(form, 'telebirr').replace(/\s/g, ''),
-      cbe: text(form, 'cbe').replace(/\s/g, ''),
       announcement: text(form, 'announcement'),
       promotion: form.get('promotion') === 'on',
     }),
   );
+}
+
+const accountIn = (form: FormData) => ({ bank: text(form, 'bank'), number: text(form, 'number'), holder: text(form, 'holder') });
+
+export async function newPayAccount(_: FormState, form: FormData) {
+  return run((db, admin, now) => addPayAccount(db, admin, now, accountIn(form)));
+}
+
+export async function savePayAccount(_: FormState, form: FormData) {
+  return run((db, admin, now) => editPayAccount(db, admin, now, id(form), accountIn(form)));
+}
+
+export async function deletePayAccount(_: FormState, form: FormData) {
+  return run((db, admin, now) => removePayAccount(db, admin, now, id(form)));
 }
 
 export async function connectTelegram(_: FormState, form: FormData) {
@@ -161,6 +173,17 @@ export async function acceptPayment(_: FormState, form: FormData) {
     );
     after(() => closeDeposit(db, id(form), admin.name));
     return done;
+  });
+}
+
+export async function addByPhone(_: FormState, form: FormData) {
+  return run(async (db, admin, now) => {
+    const player = id(form) || await idOfName(db, text(form, 'player'));
+    const account = text(form, 'account');
+    return addPhonePayment(db, admin, now, player, {
+      amount: money(form, 'amount'), account: account ? Number(account) : null,
+      promotion: form.get('promotion') === 'on', note: text(form, 'note'),
+    });
   });
 }
 

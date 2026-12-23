@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { Deposit } from '@/lib/deposits';
-import { credits, localTime, METHOD } from '@/lib/format';
+import { credits, localTime } from '@/lib/format';
 
 const STATE = { PENDING: 'Waiting', ACCEPTED: 'Added', REFUSED: 'Refused' };
 
@@ -20,7 +20,7 @@ export function PaymentTable({ payments, player = false }: { payments: Deposit[]
             <tr key={p.id}>
               <td>{localTime(p.sentAt)}</td>
               {player && <td><Link href={`/admin/players/${p.userId}`}>{p.player}</Link></td>}
-              <td>{METHOD[p.method]}</td>
+              <td>{p.method}{p.paidTo && <span className="sub">{p.paidTo}</span>}</td>
               <td className="num">{credits(p.amount)}</td>
               <td>{p.reference ? <span className="code">{p.reference}</span> : <span className="muted">Not given</span>}</td>
               <td>{p.screenshot ? <a href={`/screenshots/${p.id}`} target="_blank">Open</a> : <span className="muted">None</span>}</td>
@@ -28,6 +28,7 @@ export function PaymentTable({ payments, player = false }: { payments: Deposit[]
                 <span className={p.status === 'ACCEPTED' ? 'status status-won' : 'status'}>
                   {STATE[p.status]}{p.status === 'ACCEPTED' && ` ${credits(p.credited)} credits`}
                 </span>
+                {p.addedBy && <span className="sub">By phone, added by {p.addedBy}</span>}
                 {p.note && <span className="sub">{p.note}</span>}
               </td>
             </tr>

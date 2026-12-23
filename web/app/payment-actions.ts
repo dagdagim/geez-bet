@@ -14,7 +14,7 @@ export async function sendPayment(_: FormState, form: FormData): Promise<FormSta
   const text = (key: string) => String(form.get(key) ?? '');
   const file = form.get('screenshot');
   const screenshot = file instanceof File && file.size > 0 ? new Uint8Array(await file.arrayBuffer()) : null;
-  const report = { method: text('method'), amount: parseStake(text('amount')) ?? NaN, reference: text('reference'), screenshot };
+  const report = { account: Number(text('account') || NaN), amount: parseStake(text('amount')) ?? NaN, reference: text('reference'), screenshot };
   try {
     const db = await getDb();
     const payment = await sendDeposit(db, id, report, Date.now());

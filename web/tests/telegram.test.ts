@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
-import { acceptDeposit, readLog, setBlocked, setAccess, setRole } from '../lib/admin.ts';
+import { acceptDeposit, addPayAccount, readLog, setBlocked, setAccess, setRole } from '../lib/admin.ts';
 import { listDeposits, sendDeposit } from '../lib/deposits.ts';
-import { saveHouse } from '../lib/house.ts';
+import { listPayAccounts } from '../lib/pay-accounts.ts';
 import { accessTo, askFor } from '../lib/game-access.ts';
 import { closeDeposit, closeRequest, connectBot, connectLink, getBot, handleUpdate, removeBot, showDeposit, showRequest } from '../lib/telegram.ts';
 import { emptyDatabase } from './helpers.ts';
@@ -17,7 +17,6 @@ const BOSS = 777;
 /** A site with a bot and a group. `calls` is everything the bot told Telegram. */
 async function setup(t: TestContext) {
   const db = await emptyDatabase();
-  await saveHouse(db, { telebirr: '0911000000' });
   const id = (await createUser(db, 'Corner_Shop', 'correct horse', NOW))!;
   const makeAdmin = async (name: string) => {
     const admin = { id: (await createUser(db, name, 'correct horse', NOW))!, name };
@@ -25,6 +24,8 @@ async function setup(t: TestContext) {
     return admin;
   };
   const admin = await makeAdmin('Boss');
+  await addPayAccount(db, admin, NOW, { bank: 'Telebirr', number: '0911000000', holder: 'Abebe Kebede' });
+  const [telebirr] = await listPayAccounts(db);
   const calls: { method: string; body: any }[] = [];
   let message_id = 100;
   t.mock.method(globalThis, 'fetch', async (url: string, { body }: { body: string | FormData }) => {
@@ -44,7 +45,7 @@ async function setup(t: TestContext) {
   const reply = (question: string, text: string, from = BOSS, asker = 123456789) =>
     handleUpdate(db, { message: { message_id: 2, from: { id: from }, chat: GROUP, text, reply_to_message: { from: { id: asker }, text: question } } }, NOW);
   const send = (change = {}) =>
-    sendDeposit(db, id, { method: 'telebirr', amount: 50_000, reference: 'CJK5ABC123', screenshot: null, ...change }, NOW);
+    sendDeposit(db, id, { account: telebirr.id, amount: 50_000, reference: 'CJK5ABC123', screenshot: null, ...change }, NOW);
   const show = async (change = {}) => {
     const payment = await send(change);
     await showDeposit(db, payment);

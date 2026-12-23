@@ -638,6 +638,14 @@ a.payment-shot { padding: 0; border: 1px solid var(--line); }
   border-radius: var(--radius); background: var(--sunken);
 }
 .pay-to dt { grid-column: 1 / -1; font-weight: 600; color: var(--muted); }
+.pay-holder { grid-column: 1 / -1; margin: 4px 0 0; color: var(--muted); }
+.pay-holder strong { color: var(--ink); font-size: 1.1em; }
+.ways .sub { display: block; font-size: .85em; color: var(--muted); font-weight: 400; }
+.pay-accounts { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 12px; }
+.pay-accounts > li {
+  display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 14px; border-radius: var(--radius); background: var(--sunken);
+}
+.pay-accounts > li > :first-child { flex: 1 1 520px; }
 .pay-to dd { font: 700 28px/1.2 var(--font-display), sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; padding: 0; margin: 0; border: 0; }
 .ways legend { padding: 0; margin-bottom: 4px; font-weight: 600; }

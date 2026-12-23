@@ -1,27 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
-import { acceptDeposit, AdminError, readLog, refuseDeposit, setHouse } from '../lib/admin.ts';
+import { creditLog } from '../lib/cashier.ts';
+import {
+  acceptDeposit, addPayAccount, addPhonePayment, AdminError, editPayAccount, idOfName, playerNames, readLog, refuseDeposit,
+  removePayAccount, setHouse,
+} from '../lib/admin.ts';
 import {
   countWaiting, DepositError, imageType, listDeposits, MAX_SCREENSHOT, readReference, readScreenshot, sendDeposit,
 } from '../lib/deposits.ts';
-import { saveHouse } from '../lib/house.ts';
-import { emptyDatabase } from './helpers.ts';
+import { listPayAccounts } from '../lib/pay-accounts.ts';
+import { openDatabase } from '../lib/db.ts';
+import { emptyDatabase, liteSource } from './helpers.ts';
 
 const NOW = 1_800_000_000_000;
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
 
 async function setup() {
   const db = await emptyDatabase();
-  await saveHouse(db, { telebirr: '0911000000', cbe: '1000200030004' });
   const id = (await createUser(db, 'Corner_Shop', 'correct horse', NOW))!;
   const other = (await createUser(db, 'Other_Shop', 'correct horse', NOW))!;
   const admin = { id: (await createUser(db, 'Boss', 'correct horse', NOW))!, name: 'Boss' };
+  await addPayAccount(db, admin, NOW, { bank: 'Telebirr', number: '0911000000', holder: 'Abebe Kebede' });
+  await addPayAccount(db, admin, NOW, { bank: 'CBE', number: '1000200030004', holder: 'Abebe Kebede' });
+  const [telebirr, cbe] = (await listPayAccounts(db)).map((account) => account.id);
   const send = async (change = {}, who = id) => {
-    await sendDeposit(db, who, { method: 'telebirr', amount: 50_000, reference: 'CJK5ABC123', screenshot: null, ...change }, NOW);
+    await sendDeposit(db, who, { account: telebirr, amount: 50_000, reference: 'CJK5ABC123', screenshot: null, ...change }, NOW);
     return (await listDeposits(db, {}, 1))[0].id;
   };
-  return { db, id, other, admin, send, balance: async (who = id) => (await getUser(db, who))!.balance };
+  return { db, id, other, admin, send, telebirr, cbe, balance: async (who = id) => (await getUser(db, who))!.balance };
 }
 
 test('a payment becomes credits only when an admin accepts it, and only once', async () => {
@@ -72,8 +79,8 @@ test('a refused payment gives nothing, says why, and can be sent again', async (
 });
 
 test('the admin gives what arrived, and has to write down the transaction ID', async () => {
-  const { db, admin, send, balance } = await setup();
-  const payment = await send({ method: 'cbe', amount: 100_000, reference: '', screenshot: PNG });
+  const { db, admin, send, balance, cbe } = await setup();
+  const payment = await send({ account: cbe, amount: 100_000, reference: '', screenshot: PNG });
   await assert.rejects(() => acceptDeposit(db, admin, NOW, payment, 100_000, ''), /transaction ID/);
   for (const amount of [0, -5, NaN, 1.5]) {
     await assert.rejects(() => acceptDeposit(db, admin, NOW, payment, amount, 'FT25001ABCDE'), AdminError);
@@ -112,19 +119,99 @@ test('the admin decides on the promotion when accepting a payment', async () => 
   assert.deepEqual((await listDeposits(db, { waiting: false }, 9)).map((d) => d.rate), [2, 5]);
 });
 
-test('bad reports are refused and nothing is kept', async () => {
-  const { db, send } = await setup();
+test('the admin lists the accounts to pay into, with their holders, and can change and remove them', async () => {
+  const { db, id, admin, send, telebirr, cbe } = await setup();
+  await addPayAccount(db, admin, NOW, { bank: ' Awash  Bank ', number: '0131 2345 6789', holder: 'Dagim Bekele' });
+  assert.match((await readLog(db, 1))[0].action, /Added the account Awash Bank 013123456789 \(Dagim Bekele\)/);
   const bad = [
-    { method: 'cash' }, { method: 'toString' }, { amount: 0 }, { amount: -100 }, { amount: NaN }, { reference: '' },
+    { bank: 'A', number: '0911000000', holder: 'Dagim Bekele' }, { bank: 'Telebirr', number: '09-pay-me', holder: 'Dagim Bekele' },
+    { bank: 'Telebirr', number: '0911000000', holder: '' }, { bank: 'Telebirr', number: '0911000000', holder: 'Abebe Kebede' },
+  ];
+  for (const account of bad) await assert.rejects(() => addPayAccount(db, admin, NOW, account), AdminError);
+  const payment = await send();
+  await editPayAccount(db, admin, NOW, telebirr, { bank: 'Telebirr', number: '0916466694', holder: 'Dagim Bekele' });
+  assert.match((await readLog(db, 1))[0].action, /Changed the account Telebirr 0911000000 \(Abebe Kebede\) to Telebirr 0916466694 \(Dagim Bekele\)/);
+  await assert.rejects(() => editPayAccount(db, admin, NOW, telebirr, { bank: 'Telebirr', number: '0916466694', holder: 'Dagim Bekele' }), /Nothing/);
+  let [seen] = await listDeposits(db, { userId: id }, 1);
+  assert.deepEqual([seen.method, seen.paidTo], ['Telebirr', '0916466694 (Dagim Bekele)']);
+  // A removed account goes from the list; payments into it keep their bank, and can still be accepted.
+  await removePayAccount(db, admin, NOW, telebirr);
+  await assert.rejects(() => removePayAccount(db, admin, NOW, telebirr), /already been removed/);
+  assert.deepEqual((await listPayAccounts(db)).map((a) => a.bank), ['CBE', 'Awash Bank']);
+  [seen] = await listDeposits(db, { userId: id }, 1);
+  assert.deepEqual([seen.method, seen.paidTo], ['Telebirr', null]);
+  await acceptDeposit(db, admin, NOW, payment, 50_000, 'CJK5ABC123');
+  assert.ok(cbe);
+});
+
+test('a site that had one Telebirr and one CBE number keeps them as accounts, and its payments with them', async () => {
+  const source = await liteSource();
+  const db = await openDatabase(source);
+  const id = (await createUser(db, 'Corner_Shop', 'correct horse', NOW))!;
+  // As the site was before: the numbers in the settings, and payments named by their way of paying.
+  await db.run('ALTER TABLE deposits DROP COLUMN account_id, DROP COLUMN added_by');
+  await db.run('DROP TABLE pay_accounts');
+  await db.run("INSERT INTO settings VALUES ('house', $1) ON CONFLICT (key) DO UPDATE SET value = $1", JSON.stringify({ telebirr: '0916466694', cbe: '1000281513536', minStake: 1000 }));
+  await db.run("INSERT INTO deposits (user_id, method, amount, sent_at, reference) VALUES ($1, 'cbe', 5000, 1, 'FT25001OLDOLD')", id);
+  await db.run('DELETE FROM steps WHERE id >= (SELECT max(id) - 1 FROM steps)'); // the accounts, and phone payments
+
+  const upgraded = await openDatabase(source);
+  assert.deepEqual((await listPayAccounts(upgraded)).map((a) => [a.bank, a.number, a.holder]), [['Telebirr', '0916466694', ''], ['CBE', '1000281513536', '']]);
+  const [old] = await listDeposits(upgraded, { userId: id }, 1);
+  assert.deepEqual([old.method, old.paidTo], ['CBE', '1000281513536']);
+  const house = JSON.parse(String((await upgraded.get("SELECT value FROM settings WHERE key = 'house'"))!.value));
+  assert.deepEqual(house, { minStake: 1000 });
+  await upgraded.close(); // the same database as db
+});
+
+test('a player who phones gets credits from the admin at once, with no transaction ID or screenshot', async () => {
+  const { db, id, admin, telebirr, balance } = await setup();
+  const phone = (change: object) =>
+    addPhonePayment(db, admin, NOW, id, { amount: 50_000, account: telebirr, promotion: false, note: '', ...change });
+  for (const bad of [{ amount: 0 }, { amount: -100 }, { amount: NaN }, { amount: 1.5 }, { amount: 10_000_001 }, { account: 999 }, { account: NaN }]) {
+    await assert.rejects(() => phone(bad), AdminError);
+  }
+  assert.equal(await balance(), 0);
+
+  await phone({ note: 'Called at 9' });
+  assert.equal(await balance(), 100_000);
+  assert.match((await readLog(db, 1))[0].action, /^Added 1,000\.00 credits to Corner_Shop for 500\.00 birr \(Telebirr\), asked for by phone\. Note: Called at 9$/);
+  await phone({ amount: 200_000, account: null, promotion: true });
+  assert.equal(await balance(), 1_100_000); // 2000 birr in cash with the promotion: 10,000 credits
+  assert.match((await readLog(db, 1))[0].action, /\(Cash or other\), asked for by phone with the promotion, 5 credits a birr\.$/);
+
+  // They are listed with the other payments, as accepted, and never wait for the admin.
+  const listed = await listDeposits(db, { userId: id }, 9);
+  assert.deepEqual(listed.map((d) => [d.method, d.status, d.credited, d.addedBy, d.reference, d.note]), [
+    ['Cash or other', 'ACCEPTED', 1_000_000, 'Boss', null, ''],
+    ['Telebirr', 'ACCEPTED', 100_000, 'Boss', null, 'Called at 9'],
+  ]);
+  assert.equal(await countWaiting(db), 0);
+  const log = await creditLog(db, id, 'day', NOW);
+  assert.ok(log.lines.some((line) => /by phone, added by Boss/.test(line.note)));
+
+  // The Payments page finds the player by name.
+  assert.equal(await idOfName(db, ' corner_shop '), id);
+  await assert.rejects(() => idOfName(db, 'Nobody'), /no account called/);
+  await db.run("UPDATE users SET role = 'admin' WHERE id = $1", admin.id);
+  assert.deepEqual(await playerNames(db), ['Corner_Shop', 'Other_Shop']);
+  // Without an admin, a payment still needs its proof.
+  await assert.rejects(() => db.run("INSERT INTO deposits (user_id, method, amount, sent_at) VALUES ($1, 'CBE', 100, 1)", id), /deposits_proof/);
+});
+
+test('bad reports are refused and nothing is kept', async () => {
+  const { db, admin, send, telebirr, cbe } = await setup();
+  const bad = [
+    { account: 999 }, { account: NaN }, { account: 1.5 }, { amount: 0 }, { amount: -100 }, { amount: NaN }, { reference: '' },
     { reference: '123' }, { reference: "x' OR 1=1 --" }, { screenshot: new TextEncoder().encode('<svg onload="alert(1)"/>') },
     { screenshot: new Uint8Array(MAX_SCREENSHOT + 1) },
   ];
   for (const change of bad) await assert.rejects(() => send(change), DepositError);
   assert.equal(await countWaiting(db), 0);
-  await saveHouse(db, { telebirr: '' });
-  await assert.rejects(() => send(), /how you paid/);
-  for (const reference of ['FT25001AAAAA', 'FT25001BBBBB', 'FT25001CCCCC']) await send({ method: 'cbe', reference });
-  await assert.rejects(() => send({ method: 'cbe', reference: 'FT25001DDDDD' }), /3 payments waiting/);
+  await removePayAccount(db, admin, NOW, telebirr);
+  await assert.rejects(() => send(), /account you paid to/);
+  for (const reference of ['FT25001AAAAA', 'FT25001BBBBB', 'FT25001CCCCC']) await send({ account: cbe, reference });
+  await assert.rejects(() => send({ account: cbe, reference: 'FT25001DDDDD' }), /3 payments waiting/);
 });
 
 test('screenshots are pictures, seen only by the sender and admins', async () => {

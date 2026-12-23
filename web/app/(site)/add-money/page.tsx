@@ -6,9 +6,9 @@ import { PaymentTable } from '@/components/PaymentTable';
 import { ScreenshotInput } from '@/components/ScreenshotInput';
 import { Waiting } from '@/components/Waiting';
 import { getDb } from '@/lib/db';
-import { CREDITS_PER_BIRR, creditsPerBirr, listDeposits, MAX_SCREENSHOT, type Method } from '@/lib/deposits';
-import { METHOD } from '@/lib/format';
+import { CREDITS_PER_BIRR, creditsPerBirr, listDeposits, MAX_SCREENSHOT } from '@/lib/deposits';
 import { getHouse } from '@/lib/house';
+import { listPayAccounts } from '@/lib/pay-accounts';
 import { requirePlayer } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Add money' };
@@ -17,7 +17,7 @@ export default async function AddMoneyPage() {
   const user = await requirePlayer();
   const db = await getDb();
   const house = await getHouse(db);
-  const ways = (Object.keys(METHOD) as Method[]).filter((method) => house[method]);
+  const ways = await listPayAccounts(db);
   const rate = creditsPerBirr(house);
   const payments = await listDeposits(db, { userId: user.id }, 50);
   return (
@@ -38,10 +38,11 @@ export default async function AddMoneyPage() {
               <h2>1. Send the money</h2>
               <p>Send it to one of these accounts. 1 birr gives you {rate} credits.</p>
               <dl className="pay-to">
-                {ways.map((method) => (
-                  <div key={method}>
-                    <dt>{METHOD[method]}</dt>
-                    <CopyButton value={house[method]} label={`${METHOD[method]} number`} />
+                {ways.map((way) => (
+                  <div key={way.id}>
+                    <dt>{way.bank}</dt>
+                    <CopyButton value={way.number} label={`${way.bank} number`} />
+                    {way.holder && <p className="pay-holder">Account holder: <strong>{way.holder}</strong></p>}
                   </div>
                 ))}
               </dl>
@@ -51,10 +52,10 @@ export default async function AddMoneyPage() {
               <ActionForm action={sendPayment} button="Send to the admin" clears className="fields">
                 <fieldset className="ways whole">
                   <legend>Paid with</legend>
-                  {ways.map((method) => (
-                    <label key={method}>
-                      <input type="radio" name="method" value={method} required defaultChecked={ways.length === 1} />
-                      {METHOD[method]}
+                  {ways.map((way) => (
+                    <label key={way.id}>
+                      <input type="radio" name="account" value={way.id} required defaultChecked={ways.length === 1} />
+                      <span>{way.bank}<span className="sub">{way.number}</span></span>
                     </label>
                   ))}
                 </fieldset>

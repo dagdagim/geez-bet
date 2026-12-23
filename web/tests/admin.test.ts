@@ -108,9 +108,9 @@ test('switches, limits and starting balance take effect at once', async () => {
   const { db, now, admin, id } = await setup();
   await setHouse(db, admin, now, { betting: false });
   await assert.rejects(() => placeBet(db, id, RACE, win(1), 1000, now), /switched off/);
-  await setHouse(db, admin, now, { betting: true, minStake: 2000, maxStake: 3000, startBalance: 777, cbe: '10002000300' });
+  await setHouse(db, admin, now, { betting: true, minStake: 2000, maxStake: 3000, startBalance: 777 });
   assert.match((await readLog(db, 1))[0].action, /smallest stake to 20\.00, largest stake to 30\.00/);
-  for (const bad of [{ minStake: 5000 }, { minStake: 0 }, { maxStake: NaN }, { telebirr: '09-pay-me' }, { startBalance: -1 }, {}]) {
+  for (const bad of [{ minStake: 5000 }, { minStake: 0 }, { maxStake: NaN }, { startBalance: -1 }, {}]) {
     await assert.rejects(() => setHouse(db, admin, now, bad), AdminError);
   }
   await assert.rejects(() => placeBet(db, id, RACE, win(1), 1999, now), BetError);

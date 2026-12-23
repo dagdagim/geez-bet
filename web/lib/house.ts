@@ -10,9 +10,6 @@ export type House = {
   maxStake: number;
   /** Credits that every new account gets for nothing. */
   startBalance: number;
-  /** Where players send money to buy credits. Empty for a way of paying that is not in use. */
-  telebirr: string;
-  cbe: string;
   /** Shown at the top of every page for players. Empty for none. */
   announcement: string;
   /** Payments sent while this is on buy PROMOTION_CREDITS_PER_BIRR credits for each birr. */
@@ -25,8 +22,6 @@ export const DEFAULT_HOUSE: House = {
   minStake: 100,
   maxStake: 50_000,
   startBalance: 0,
-  telebirr: '',
-  cbe: '',
   announcement: '',
   promotion: false,
 };

@@ -10,7 +10,6 @@ export function parseStake(text: string) {
 }
 
 export const ROLE = { player: 'Player', admin: 'Admin' };
-export const METHOD = { telebirr: 'Telebirr', cbe: 'CBE' };
 export const TICKET_STATE = {
   WON: 'To pay', REFUND: 'To refund', LOST: 'Lost', PAID: 'Paid', CANCELLED: 'Cancelled', RUNNING: 'Open',
 };

@@ -1,15 +1,16 @@
 // Money that players send by Telebirr or CBE. They report it here, and an admin checks it before it becomes credits.
 // Accepting and refusing are in lib/admin.ts, with everything else that goes in the admin log.
 import type { Db, Queries } from './db.ts';
-import { METHOD } from './format.ts';
 import { getHouse } from './house.ts';
 
-export type Method = keyof typeof METHOD;
 export type Deposit = {
   id: number;
   userId: number;
   player: string;
-  method: Method;
+  /** The bank or wallet, as it was named when the payment was sent. */
+  method: string;
+  /** The account it was sent to, with the holder's name. Null once the admin has removed that account. */
+  paidTo: string | null;
   /** What the player says they sent, in birr. */
   amount: number;
   /** The credits added to their account. */
@@ -21,6 +22,8 @@ export type Deposit = {
   status: 'PENDING' | 'ACCEPTED' | 'REFUSED';
   note: string;
   sentAt: number;
+  /** The admin who added it for a player who asked by phone. Null for one the player sent. */
+  addedBy: string | null;
   /** Other players who sent the same transaction ID. Someone is claiming a payment that isn't theirs. */
   sameAs: string | null;
 };
@@ -53,14 +56,15 @@ export function imageType(bytes: Uint8Array) {
   return null;
 }
 
-type Report = { method: string; amount: number; reference: string; screenshot: Uint8Array | null };
+type Report = { account: number; amount: number; reference: string; screenshot: Uint8Array | null };
 
 /** Returns the payment's id. */
 export async function sendDeposit(db: Db, userId: number, report: Report, now: number) {
   const { amount, screenshot } = report;
-  const method = report.method as Method;
   const house = await getHouse(db);
-  if (!Object.hasOwn(METHOD, method) || !house[method]) throw new DepositError('Pick how you paid.');
+  const account = Number.isSafeInteger(report.account)
+    ? await db.get('SELECT bank FROM pay_accounts WHERE id = $1', report.account) : undefined;
+  if (!account) throw new DepositError('Pick the account you paid to.');
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new DepositError('Enter the amount you sent as a number, such as 500 or 1250.50.');
   }
@@ -83,9 +87,9 @@ export async function sendDeposit(db: Db, userId: number, report: Report, now: n
     }
     if (reference && await isUsed(db, reference)) throw new DepositError('That transaction ID has already been used.');
     const row = await db.get(
-      `INSERT INTO deposits (user_id, method, amount, reference, sent_at, screenshot, rate)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      userId, method, amount, reference, now, screenshot, creditsPerBirr(house),
+      `INSERT INTO deposits (user_id, method, amount, reference, sent_at, screenshot, rate, account_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      userId, String(account.bank), amount, reference, now, screenshot, creditsPerBirr(house), report.account,
     );
     return Number(row!.id);
   });
@@ -102,9 +106,10 @@ export async function listDeposits(
   const { waiting = null, userId = null, id = null } = filter;
   const rows = await db.all(
     `SELECT d.id, user_id, name, method, amount, credited, rate, reference, screenshot IS NOT NULL AS pictured, status, note, sent_at,
+       paid.number AS paid_number, paid.holder AS paid_holder, (SELECT a.name FROM users a WHERE a.id = d.added_by) AS added_by,
        (SELECT string_agg(DISTINCT u.name, ', ') FROM deposits other JOIN users u ON u.id = other.user_id
         WHERE other.reference = d.reference AND other.user_id <> d.user_id AND other.status <> 'REFUSED') AS same_as
-     FROM deposits d JOIN users ON users.id = d.user_id
+     FROM deposits d JOIN users ON users.id = d.user_id LEFT JOIN pay_accounts paid ON paid.id = d.account_id
      WHERE ($1::boolean IS NULL OR (status = 'PENDING') = $1) AND ($2::bigint IS NULL OR user_id = $2)
        AND ($3::bigint IS NULL OR d.id = $3)
      ORDER BY d.id ${waiting ? 'ASC' : 'DESC'} LIMIT $4 OFFSET $5`,
@@ -114,7 +119,8 @@ export async function listDeposits(
     id: Number(row.id),
     userId: Number(row.user_id),
     player: String(row.name),
-    method: row.method as Method,
+    method: String(row.method),
+    paidTo: row.paid_number === null ? null : `${row.paid_number}${row.paid_holder ? ` (${row.paid_holder})` : ''}`,
     amount: Number(row.amount),
     credited: Number(row.credited),
     rate: Number(row.rate),
@@ -123,6 +129,7 @@ export async function listDeposits(
     status: row.status as Deposit['status'],
     note: String(row.note),
     sentAt: Number(row.sent_at),
+    addedBy: row.added_by === null ? null : String(row.added_by),
     sameAs: row.same_as === null ? null : String(row.same_as),
   }));
 }

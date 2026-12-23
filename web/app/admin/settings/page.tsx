@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import { saveSettings } from '@/app/admin/actions';
+import { deletePayAccount, newPayAccount, savePayAccount, saveSettings } from '@/app/admin/actions';
 import { ActionForm } from '@/components/ActionForm';
 import { TelegramPanel } from '@/components/TelegramPanel';
 import { getDb } from '@/lib/db';
 import { CREDITS_PER_BIRR, PROMOTION_CREDITS_PER_BIRR } from '@/lib/deposits';
 import { getHouse } from '@/lib/house';
+import { listPayAccounts, MAX_PAY_ACCOUNTS, type PayAccount } from '@/lib/pay-accounts';
 import { requireAdmin } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Settings' };
@@ -16,11 +17,36 @@ const SWITCHES = [
 const AMOUNTS = [
   ['minStake', 'Smallest stake'], ['maxStake', 'Largest stake'], ['startBalance', 'Free credits for a new account'],
 ] as const;
-const ACCOUNTS = [['telebirr', 'Telebirr number'], ['cbe', 'CBE account number']] as const;
+const BANKS = [
+  'Telebirr', 'CBE', 'CBE Birr', 'M-Pesa', 'Awash Bank', 'Dashen Bank', 'Bank of Abyssinia', 'Wegagen Bank', 'Hibret Bank',
+  'Nib Bank', 'Cooperative Bank of Oromia', 'Abay Bank', 'Bunna Bank', 'Zemen Bank', 'Amhara Bank', 'Siinqee Bank',
+];
+
+/** The three boxes of an account. `key` keeps the ids of the boxes apart. */
+function AccountBoxes({ account, id }: { account?: PayAccount; id: string }) {
+  return (
+    <>
+      <div>
+        <label htmlFor={`bank-${id}`}>Bank or wallet</label>
+        <input id={`bank-${id}`} name="bank" list="banks" required maxLength={40} autoComplete="off" defaultValue={account?.bank} />
+      </div>
+      <div>
+        <label htmlFor={`number-${id}`}>Account number</label>
+        <input id={`number-${id}`} name="number" inputMode="numeric" required maxLength={34} autoComplete="off" defaultValue={account?.number} />
+      </div>
+      <div>
+        <label htmlFor={`holder-${id}`}>Account holder</label>
+        <input id={`holder-${id}`} name="holder" required maxLength={60} autoComplete="off" defaultValue={account?.holder} />
+      </div>
+    </>
+  );
+}
 
 export default async function SettingsPage() {
   const admin = await requireAdmin();
-  const house = await getHouse(await getDb());
+  const db = await getDb();
+  const house = await getHouse(db);
+  const accounts = await listPayAccounts(db);
   return (
     <>
       <h1>Settings</h1>
@@ -43,20 +69,45 @@ export default async function SettingsPage() {
               />
             </div>
           ))}
-          <p className="whole muted">
-            Players send money to these accounts to buy credits. Leave one empty to stop taking money that way.
-          </p>
-          {ACCOUNTS.map(([name, label]) => (
-            <div key={name}>
-              <label htmlFor={name}>{label}</label>
-              <input id={name} name={name} inputMode="numeric" autoComplete="off" maxLength={30} defaultValue={house[name]} />
-            </div>
-          ))}
           <div className="whole">
             <label htmlFor="announcement">Announcement on the player site (leave empty for none)</label>
             <input id="announcement" name="announcement" maxLength={200} autoComplete="off" defaultValue={house.announcement} />
           </div>
         </ActionForm>
+      </section>
+      <section className="panel">
+        <h2>Accounts players pay into</h2>
+        <p className="muted">
+          Players see these on the Add money page, with the holder’s name, and say which one they paid into.
+        </p>
+        <datalist id="banks">{BANKS.map((bank) => <option key={bank} value={bank} />)}</datalist>
+        {accounts.length === 0 && (
+          <p className="notice bad">There are no accounts, so players can’t buy credits. Add one below.</p>
+        )}
+        <ul className="pay-accounts">
+          {accounts.map((account) => (
+            <li key={account.id}>
+              <ActionForm action={savePayAccount} button="Save" className="fields">
+                <input type="hidden" name="id" value={account.id} />
+                <AccountBoxes account={account} id={String(account.id)} />
+              </ActionForm>
+              <ActionForm
+                action={deletePayAccount} button="Remove" look="danger"
+                confirm={`Remove ${account.bank} ${account.number}? Players will no longer see it.`}
+              >
+                <input type="hidden" name="id" value={account.id} />
+              </ActionForm>
+            </li>
+          ))}
+        </ul>
+        {accounts.length < MAX_PAY_ACCOUNTS && (
+          <>
+            <h3>Add an account</h3>
+            <ActionForm action={newPayAccount} button="Add account" clears className="fields">
+              <AccountBoxes id="new" />
+            </ActionForm>
+          </>
+        )}
       </section>
       <TelegramPanel admin={admin.id} />
     </>
