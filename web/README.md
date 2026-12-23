@@ -177,7 +177,8 @@ pip install kokoro-onnx soundfile imageio-ffmpeg
 cd art
 python voice.py dogs ../lib/dogs.ts ../public/race/voice ../lib/commentary-clips.json
 python voice.py horses ../lib/horses.ts ../public/race/voice ../lib/commentary-horses.json
-python keno_voice.py ../public/keno/numbers.mp3 ../lib/keno-clips.json   # the Keno numbers
+python keno_voice.py ../public/keno/numbers.mp3 ../lib/keno-clips.json   # the Keno numbers in English
+python keno_voice_am.py ../public/keno/numbers-am.mp3 ../lib/keno-clips-am.json   # and in Amharic
 ```
 
 ## Credits
@@ -202,4 +203,6 @@ python keno_voice.py ../public/keno/numbers.mp3 ../lib/keno-clips.json   # the K
 - The hooves and the starting bell were made for this site.
 - The stadium, traps, starting gate, rail and winning post were modelled and rendered for this site in Blender. `sand`, `grass` and
   the concrete and metal surfaces are from [Poly Haven](https://polyhaven.com) (CC0).
-- The commentator and the Keno caller are a synthetic voice, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0).
+- The commentator and the English Keno caller are a synthetic voice, [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0).
+- The Amharic Keno caller is a synthetic voice too: OmniVoice Amharic (Apache 2.0) with the Higgs Audio v2 tokenizer.
+  Built with Higgs Materials licensed from Boson AI USA, Inc., Copyright Boson AI USA, Inc., All Rights Reserved and Meta Llama 3 licensed under the Meta Llama 3 Community License, Copyright Meta Platforms, Inc., All Rights Reserved. Keep this credit in the site footer.

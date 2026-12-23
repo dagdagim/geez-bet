@@ -1,34 +1,40 @@
 // Calls the numbers of a Keno draw as the balls come out. Timed from the draw's own clock, so it can be started,
 // silenced or joined at any moment and still match the picture.
-import spans from './keno-clips.json';
+import amharic from './keno-clips-am.json';
+import english from './keno-clips.json';
 import { BALL_EVERY, FIRST_BALL } from './keno-rules';
-import { audioContext, load, watchSound } from './sound';
+import { audioContext, languageChoice, load, watchSound, type Language } from './sound';
 
-const VOICE = '/keno/numbers.mp3';
+/** Each caller's recording, and where every line starts in it and how long it is. */
+const CALLERS: Record<Language, { url: string; spans: Record<string, number[]> }> = {
+  am: { url: '/keno/numbers-am.mp3', spans: amharic },
+  en: { url: '/keno/numbers.mp3', spans: english },
+};
 /** The picture shows a ball up to this many seconds after its moment, so its sound waits a little. */
 const LAG = 0.1;
-/** The opening line ends just as the draw starts. */
-const START_AT = -0.2 - spans.start[1];
 
 export type KenoSound = {
   setNumbers(numbers: number[]): void;
   setMuted(muted: boolean): void;
+  setLanguage(language: Language): void;
   destroy(): void;
 };
 
-export const preloadKeno = () => void load(VOICE).catch(() => {}); // asked for again at the draw
+export const preloadKeno = () => void load(CALLERS[languageChoice.read()].url).catch(() => {}); // asked for again at the draw
 
 export function createKenoSound(options: {
   muted: boolean;
+  language: Language;
   /** Seconds since the draw started. Negative before that. */
   clock: () => number;
   onAudible: (audible: boolean) => void;
 }): KenoSound {
   const ctx = audioContext();
   let muted = options.muted;
+  let language = options.language;
   let numbers: number[] = [];
   let voice: AudioBuffer | null = null;
-  let loading = false;
+  let loading: Language | null = null;
   let gone = false;
   let playing: { out: GainNode; nodes: AudioScheduledSourceNode[] } | null = null;
 
@@ -51,6 +57,7 @@ export function createKenoSound(options: {
     if (!voice) return void fetchVoice(); // ready for when the browser lets sound start
     if (!audible) return;
 
+    const { spans } = CALLERS[language];
     const now = ctx.currentTime;
     const zero = now - options.clock(); // when the draw starts, on the audio clock
     const out = ctx.createGain();
@@ -60,7 +67,7 @@ export function createKenoSound(options: {
 
     /** Says one line, unless its moment has passed: half a number would be worse than none. */
     const say = (line: string, at: number) => {
-      const [from, seconds] = (spans as Record<string, number[]>)[line];
+      const [from, seconds] = spans[line];
       if (zero + at < now - 0.05) return false;
       const node = ctx.createBufferSource();
       node.buffer = voice;
@@ -85,7 +92,7 @@ export function createKenoSound(options: {
       nodes.push(node);
     };
 
-    say('start', START_AT);
+    say('start', -0.2 - spans.start[1]); // ends just as the draw starts
     numbers.forEach((n, i) => {
       const at = (FIRST_BALL + i * BALL_EVERY) / 1000 + LAG;
       if (say(String(n), at)) knock(at);
@@ -94,15 +101,18 @@ export function createKenoSound(options: {
   }
 
   async function fetchVoice() {
-    if (loading) return;
-    loading = true;
+    const asked = language;
+    if (loading === asked) return;
+    loading = asked;
     try {
-      voice = await load(VOICE);
+      const recording = await load(CALLERS[asked].url);
+      if (language !== asked) return; // changed meanwhile
+      voice = recording;
       arrange();
     } catch (error) {
       console.warn('Keno sound could not be loaded.', error); // the draw is fine without it
     } finally {
-      loading = false;
+      if (loading === asked) loading = null;
     }
   }
 
@@ -117,6 +127,12 @@ export function createKenoSound(options: {
     setMuted(value) {
       muted = value;
       watch.unlock();
+      arrange();
+    },
+    setLanguage(value) {
+      if (value === language) return;
+      language = value;
+      voice = null;
       arrange();
     },
     destroy() {

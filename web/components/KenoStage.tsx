@@ -5,7 +5,7 @@ import { credits } from '@/lib/format';
 import { BALL_EVERY, DRAWN, FIRST_BALL, hitsOf } from '@/lib/keno-rules';
 import { createKenoSound, type KenoSound } from '@/lib/keno-sound';
 import type { KenoRoom } from '@/lib/room';
-import { soundChoice } from '@/lib/sound';
+import { languageChoice, soundChoice, type Language } from '@/lib/sound';
 import { Ball, couldWin } from './BetPick';
 import { FullscreenButton } from './FullscreenButton';
 import { Icon } from './Icon';
@@ -24,9 +24,10 @@ export function KenoStage({ room, now, serverTime, onLeave }: Props) {
   const sound = useRef<KenoSound>(null);
   const [audible, setAudible] = useState(false);
   const wanted = useSyncExternalStore(soundChoice.subscribe, soundChoice.read, () => true);
+  const language = useSyncExternalStore(languageChoice.subscribe, languageChoice.read, (): Language => 'am');
   useEffect(() => {
     sound.current = createKenoSound({
-      muted: !soundChoice.read(), clock: () => (serverTime() - room.startsAt) / 1000, onAudible: setAudible,
+      muted: !soundChoice.read(), language: languageChoice.read(), clock: () => (serverTime() - room.startsAt) / 1000, onAudible: setAudible,
     });
     return () => sound.current?.destroy();
   }, [room.startsAt, serverTime]);
@@ -35,6 +36,7 @@ export function KenoStage({ room, now, serverTime, onLeave }: Props) {
     if (room.result) sound.current?.setNumbers(room.result);
   }, [room.startsAt, serverTime, started]);
   useEffect(() => sound.current?.setMuted(!wanted), [wanted]);
+  useEffect(() => sound.current?.setLanguage(language), [language]);
   const out = Math.max(0, Math.min(DRAWN, Math.floor((now - room.startsAt - FIRST_BALL) / BALL_EVERY) + 1));
   const drawn = room.result?.slice(0, out) ?? [];
   const done = drawn.length === DRAWN;
@@ -51,6 +53,13 @@ export function KenoStage({ room, now, serverTime, onLeave }: Props) {
               : `${drawn.length} of ${DRAWN} numbers`}
         </p>
         <div className="keno-controls">
+          <button
+            type="button" className="keno-language" title="Language of the voice"
+            aria-label={`Voice: ${language === 'am' ? 'Amharic' : 'English'}`}
+            onClick={() => languageChoice.set(language === 'am' ? 'en' : 'am')}
+          >
+            {language === 'am' ? <span lang="am">አማርኛ</span> : 'English'}
+          </button>
           <SoundButton audible={audible} onUnlock={() => sound.current?.setMuted(false)} />
           <FullscreenButton dark />
           <button type="button" aria-label="Back to betting" title="Back to betting" onClick={onLeave}>

@@ -27,18 +27,28 @@ export function unload(unwanted: (url: string) => boolean) {
   for (const url of recordings.keys()) if (unwanted(url)) recordings.delete(url);
 }
 
-// The choice is kept in the browser and shared by everything on the page.
+// The choices are kept in the browser and shared by everything on the page.
 const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+const keep = (key: string, value: string) => {
+  localStorage.setItem(key, value);
+  listeners.forEach((listener) => listener());
+};
 export const soundChoice = {
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  },
+  subscribe,
   read: () => localStorage.getItem('sound') !== 'off',
-  set(on: boolean) {
-    localStorage.setItem('sound', on ? 'on' : 'off');
-    listeners.forEach((listener) => listener());
-  },
+  set: (on: boolean) => keep('sound', on ? 'on' : 'off'),
+};
+
+/** The language the Keno numbers are called in. */
+export type Language = 'am' | 'en';
+export const languageChoice = {
+  subscribe,
+  read: (): Language => (localStorage.getItem('language') === 'en' ? 'en' : 'am'),
+  set: (language: Language) => keep('language', language),
 };
 
 /**

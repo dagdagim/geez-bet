@@ -46,7 +46,9 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             a crowd recording by Kj1595
           </a>
           , both edited, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Horses made from
-          photographs by Eadweard Muybridge, 1887.
+          photographs by Eadweard Muybridge, 1887. Amharic Keno voice: Built with Higgs Materials licensed from Boson AI
+          USA, Inc., Copyright Boson AI USA, Inc., All Rights Reserved and Meta Llama 3 licensed under the Meta Llama 3
+          Community License, Copyright Meta Platforms, Inc., All Rights Reserved.
         </p>
       </footer>
     </>
