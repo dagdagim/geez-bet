@@ -10,6 +10,7 @@ type Props = {
   raceId: number;
   runners: { trap: number; name: string }[];
   seconds: number;
+  pace: number;
   result: RaceResult;
 };
 

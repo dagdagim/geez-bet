@@ -14,11 +14,11 @@ import { getDraw, getKenoRules, keepDraw, saveKenoRules, voidDraws, type KenoRul
 import { requestOf, rightsOf } from './game-access.ts';
 import { GAMES, type Access, type Game, type Rights } from './games.ts';
 import { drawIdAt, drawNumber, drawSchedule } from './keno-rules.ts';
-import type { Animal, Margins, Rules } from './racing.ts';
+import { PACES, type Animal, type Margins, type Rules } from './racing.ts';
 import { changeRules, nextRules, raceIdAt, scheduleOf } from './schedule.ts';
 import { getSpin, getSpinRules, keepSpin, saveSpinRules, type SpinRules } from './spin.ts';
 import { spinIdAt, spinNumber, spinSchedule } from './spin-rules.ts';
-import { raceName, sportOf, SIZE, SPORTS, type BetType, type Sport } from './sports.ts';
+import { isMotor, raceName, sportOf, SIZE, SPORTS, type BetType, type Sport } from './sports.ts';
 
 /** A change that can't be made, with a reason the admin can act on. */
 export class AdminError extends Error {}
@@ -360,9 +360,10 @@ const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`
 
 /** Margins that are left out, as the sport has no such bet, stay as they are. */
 export async function setRules(
-  db: Db, admin: Admin, now: number, sport: Sport, change: Pick<Rules, 'betting' | 'results'> & { margins: Partial<Margins> },
+  db: Db, admin: Admin, now: number, sport: Sport,
+  change: Pick<Rules, 'betting' | 'results' | 'pace'> & { margins: Partial<Margins> },
 ) {
-  const { betting, results } = change;
+  const { betting, results, pace } = change;
   const margins = Object.entries(change.margins);
   const within = (value: number, low: number, high: number) => Number.isFinite(value) && value >= low && value <= high;
   if (!within(betting, 15_000, 3_600_000)) throw new AdminError('Betting time must be from 15 to 3,600 seconds.');
@@ -370,10 +371,16 @@ export async function setRules(
   if (!margins.every(([, margin]) => within(margin, 0, 50))) {
     throw new AdminError('Margins must be from 0 to 50 percent.');
   }
+  // Only dogs and horses have legs to speed up.
+  if (pace !== undefined && (isMotor(sport) || !Number.isInteger(pace) || !within(pace, PACES.least, PACES.most))) {
+    throw new AdminError(isMotor(sport) ? 'Only dogs and horses have a running speed.'
+      : `Running speed must be a whole number from ${PACES.least} to ${PACES.most} percent.`);
+  }
   return act(db, admin, now, async (db) => {
     const before = (await nextRules(db, sport)).rules.margins;
-    await changeRules(db, sport, now, { betting, results, margins: { ...before, ...change.margins } });
-    return `${SPORTS[sport].title}: set betting to ${betting / 1000}s, result to ${results / 1000}s, margins to ${
+    await changeRules(db, sport, now, { betting, results, ...(pace !== undefined && { pace }), margins: { ...before, ...change.margins } });
+    return `${SPORTS[sport].title}: set betting to ${betting / 1000}s, result to ${results / 1000}s, ${
+      pace === undefined ? '' : `running speed to ${pace}%, `}margins to ${
       margins.map(([bet, margin]) => `${margin}% ${bet}`).join(', ')}.`;
   });
 }

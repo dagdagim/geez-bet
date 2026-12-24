@@ -37,8 +37,9 @@ const mod = (v: number, n: number) => ((v % n) + n) % n;
 /** A repeatable random number in [0, 1). */
 export const noise = (n: number) => mod(Math.sin(n * 127.1 + 311.7) * 43758.5453, 1);
 
-export function planRace(sport: Sport, result: RunResult, seconds: number): RacePlan {
-  const pace = PACE[sport];
+/** `faster` is the race's running speed in percent: at 115 they cover 15% more ground in the same time. */
+export function planRace(sport: Sport, result: RunResult, seconds: number, faster = 100): RacePlan {
+  const pace = { ...PACE[sport], speed: (PACE[sport].speed * faster) / 100 };
   // In lengths. Long gaps are squeezed so that the field stays in view.
   const gaps = result.times.map((time) => (time - result.times[0]) / pace.gap);
   const squeeze = Math.min(1, pace.spread / (gaps[gaps.length - 1] || 1));

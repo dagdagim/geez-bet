@@ -49,7 +49,7 @@ export function RaceStage({ room, now, serverTime, onLeave }: Props) {
   return (
     <section ref={stage} className="stage" tabIndex={-1} aria-label={room.name}>
       <RaceTrack
-        full live sport={room.sport} raceId={room.id} runners={room.runners} seconds={room.seconds} result={room.result}
+        full live sport={room.sport} raceId={room.id} runners={room.runners} seconds={room.seconds} pace={room.pace} result={room.result}
         clock={clock}
         heading={
           <p className="stage-title">

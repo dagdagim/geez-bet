@@ -213,6 +213,8 @@ export function createRaceView(
     /** The number each of `traps` wears, which picks its picture: a bike's or car's own, when races draw from a pool. */
     numbers: number[];
     seconds: number;
+    /** Running speed in percent: how far they run in `seconds`. Their legs keep step, as they go by the ground covered. */
+    pace: number;
     /** Seconds since the traps opened. Negative before that. */
     clock: () => number;
     /** For visitors who asked for less motion: the traps, and nothing moving. */
@@ -224,7 +226,8 @@ export function createRaceView(
 ): RaceView {
   const { sport } = options;
   const look = LOOKS[sport];
-  const { speed: SPEED, length } = PACE[sport];
+  const { length } = PACE[sport];
+  const SPEED = (PACE[sport].speed * options.pace) / 100; // the hare and the motion blur keep up with them
   const PACK = look.pack;
   const RAIL = look.rail;
   const { scenery } = look;
@@ -321,7 +324,7 @@ export function createRaceView(
     hidden.height = canvas.height;
     ctx = hidden.getContext('2d')!;
     ctx.imageSmoothingQuality = 'high';
-    race = planRace(sport, { order: traps, times: traps.map((_, i) => 30 + i * 0.1) }, options.seconds);
+    race = planRace(sport, { order: traps, times: traps.map((_, i) => 30 + i * 0.1) }, options.seconds, options.pace);
     drawRace(w, h, ratio, t);
     race = real;
     ctx = screen;
@@ -687,7 +690,7 @@ export function createRaceView(
 
   return {
     setResult(result) {
-      race = planRace(sport, result, options.seconds);
+      race = planRace(sport, result, options.seconds, options.pace);
       redraw();
     },
     setZoom(value) {

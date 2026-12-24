@@ -98,6 +98,7 @@ export async function saveRules(_: FormState, form: FormData) {
     setRules(db, admin, now, sportIn(form), {
       betting: Math.round(number(form, 'betting') * 1000),
       results: Math.round(number(form, 'results') * 1000),
+      ...(form.has('pace') && { pace: number(form, 'pace') }),
       margins: Object.fromEntries(
         SPORTS[sportIn(form)].bets.map((type) => [type.toLowerCase(), number(form, type.toLowerCase())]),
       ),

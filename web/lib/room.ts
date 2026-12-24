@@ -9,7 +9,7 @@ import { getHouse } from './house.ts';
 import { getDraws, getKenoRules, voidDraws } from './keno.ts';
 import { drawIdAt, drawNumber, drawSchedule } from './keno-rules.ts';
 import type { PairPrice, RaceResult, Runner, Schedule } from './racing.ts';
-import { raceIdAt, scheduleOf } from './schedule.ts';
+import { raceIdAt, rulesOf, scheduleOf } from './schedule.ts';
 import { getSpinRules, getSpins } from './spin.ts';
 import { spinIdAt, spinNumber, spinSchedule } from './spin-rules.ts';
 import { raceName, SPORTS, type Condition, type Sport } from './sports.ts';
@@ -28,6 +28,8 @@ export type Room = Schedule & {
   trifecta?: number[];
   hash: string;
   seconds: number;
+  /** Running speed in percent. */
+  pace: number;
   /** Null until the race starts, so nobody can see it while betting is possible. */
   result: RaceResult | null;
   settled: boolean;
@@ -69,6 +71,7 @@ export async function buildRoom(
     trifecta: race.trifecta,
     hash: race.hash,
     seconds: SPORTS[sport].seconds,
+    pace: (await rulesOf(db))(id).pace ?? 100,
     result: now >= schedule.startsAt && !cancelled ? race.result : null,
     settled: now >= schedule.settlesAt,
     void: cancelled,

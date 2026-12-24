@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { attachDatabasePool } from '@vercel/functions';
 import pg from 'pg';
-import { DEFAULT_RULES } from './racing.ts';
+import { DEFAULT_RULES, FASTER } from './racing.ts';
 import { changeRules, nextRules } from './schedule.ts';
 import { ALL_SPORTS, SPORTS } from './sports.ts';
 
@@ -318,6 +318,11 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
   // And each car race its six cars from fifteen, in the same way.
   async (db, now) => {
     if (await db.get('SELECT 1 FROM programmes LIMIT 1')) await changeRules(db, 'cars', now, { pool: SPORTS.cars.pool });
+  },
+  // Dogs and horses run a little faster from the next race on. The admin can change their pace.
+  async (db, now) => {
+    if (!(await db.get('SELECT 1 FROM programmes LIMIT 1'))) return;
+    for (const sport of ['dogs', 'horses'] as const) await changeRules(db, sport, now, { pace: FASTER });
   },
 ];
 

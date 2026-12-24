@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
-import { overview, raceBook, saveAnimal, setAccess, setPaused } from '../lib/admin.ts';
+import { AdminError, overview, raceBook, saveAnimal, setAccess, setPaused, setRules } from '../lib/admin.ts';
 import { accessTo, askFor, countRequests, rightsOf } from '../lib/game-access.ts';
 import { BetError, getRace, listBets, settleBets } from '../lib/betting.ts';
 import { openDatabase } from '../lib/db.ts';
-import { newAnimal } from '../lib/racing.ts';
+import { DEFAULT_RULES, FASTER, newAnimal } from '../lib/racing.ts';
 import { buildRoom } from '../lib/room.ts';
 import { lastFinished, nextRules, raceIdAt, scheduleOf } from '../lib/schedule.ts';
-import { idsOf, sportOf, type Selection } from '../lib/sports.ts';
+import { idsOf, SPORTS, sportOf, type Selection } from '../lib/sports.ts';
 import { sellTicket } from '../lib/tickets.ts';
 import { liteSource, START_BALANCE, testDatabase } from './helpers.ts';
 
@@ -149,5 +149,45 @@ test('a site that ran eight horses goes to six from the next race, and dogs get 
   assert.equal((await nextRules(upgraded, 'horses')).rules.betting, 60_000);
   const horses = await upgraded.all('SELECT first_id FROM programmes WHERE first_id BETWEEN $1 AND $2', ...idsOf('horses'));
   assert.equal(horses.length, 2);
+  await upgraded.close();
+});
+
+test('dogs and horses run faster from the next race, and the admin sets their pace', async () => {
+  const source = await liteSource();
+  const db = await openDatabase(source);
+  // As the site was before: no pace in the rules.
+  await db.run("UPDATE programmes SET card = (card::jsonb - 'pace')::text");
+  await db.run('DELETE FROM steps WHERE id = (SELECT max(id) FROM steps)');
+  const now = Date.now();
+  const ids = { dogs: (await raceIdAt(db, 'dogs', now))!, horses: (await raceIdAt(db, 'horses', now))! };
+  const before = await scheduleOf(db, ids.horses);
+
+  const upgraded = await openDatabase(source);
+  for (const sport of ['dogs', 'horses'] as const) {
+    const room = (await buildRoom(upgraded, sport, null, now))!;
+    assert.equal(room.id, ids[sport]);
+    assert.equal(room.pace, 100); // the race on now is left alone
+    assert.equal((await nextRules(upgraded, sport)).rules.pace, FASTER);
+  }
+  // Only how fast they look: the race takes as long, so the times are the same.
+  assert.deepEqual(await scheduleOf(upgraded, ids.horses), before);
+  assert.equal((await scheduleOf(upgraded, ids.horses + 1)).opensAt, before.endsAt);
+  assert.equal((await nextRules(upgraded, 'motorbikes')).rules.pace, undefined);
+
+  const admin = { id: (await createUser(upgraded, 'Boss', 'correct horse', now))!, name: 'Boss' };
+  const { betting, results, margins } = DEFAULT_RULES.horses;
+  await setRules(upgraded, admin, now, 'horses', { betting, results, margins, pace: 130 });
+  assert.equal((await nextRules(upgraded, 'horses')).rules.pace, 130);
+  await setRules(upgraded, admin, now, 'horses', { betting, results, margins }); // a form without it keeps it
+  assert.equal((await nextRules(upgraded, 'horses')).rules.pace, 130);
+  for (const pace of [59, 161, 102.5, NaN]) {
+    await assert.rejects(() => setRules(upgraded, admin, now, 'horses', { betting, results, margins, pace }), AdminError);
+  }
+  const motor = DEFAULT_RULES.cars;
+  await assert.rejects(
+    () => setRules(upgraded, admin, now, 'cars', { betting: motor.betting, results: motor.results, margins: motor.margins, pace: 120 }),
+    /Only dogs and horses/,
+  );
+  assert.equal(SPORTS.horses.seconds, 20); // races last as long as before
   await upgraded.close();
 });

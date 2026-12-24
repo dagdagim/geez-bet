@@ -7,7 +7,7 @@ import { getRace, isVoid } from '@/lib/betting';
 import { getDb } from '@/lib/db';
 import { BET_TYPE, decimal, raceTime } from '@/lib/format';
 import { oddsFor } from '@/lib/payout';
-import { scheduleOf } from '@/lib/schedule';
+import { rulesOf, scheduleOf } from '@/lib/schedule';
 import { numberOf, raceName, SIZE, sportOf, SPORTS } from '@/lib/sports';
 
 type Props = { params: Promise<{ id: string }> };
@@ -39,7 +39,7 @@ export default async function ResultPage({ params }: Props) {
       <p className="muted">{raceTime(startsAt)}. Track: {conditions[race.condition]}</p>
       {cancelled && <p className="notice bad">This race was made void and all stakes were returned.</p>}
       <Replay
-        sport={sport} raceId={race.id} seconds={seconds} result={race.result}
+        sport={sport} raceId={race.id} seconds={seconds} pace={(await rulesOf(db))(race.id).pace ?? 100} result={race.result}
         runners={race.runners.map(({ trap, number, name }) => ({ trap, number, name }))}
       />
       <section className="panel">

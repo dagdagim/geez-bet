@@ -22,7 +22,16 @@ export type Rules = {
   field: number;
   /** Motor races from the change on: each race draws `field` of this many bikes or cars, a different six each time. */
   pool?: number;
+  /**
+   * Dogs and horses: how fast they run on screen, in percent of the pace they first had. A race still takes the same
+   * time, so the schedule and results stay as they are; faster runners cover more track in it. Left out, 100.
+   */
+  pace?: number;
 };
+/** The pace an admin can choose from, in percent. */
+export const PACES = { least: 60, most: 160 };
+/** Dogs and horses run this much faster than at first, a little quicker, unless the admin sets another pace. */
+export const FASTER = 115;
 export type Margins = { win: number; place: number; show: number; quinella: number; exacta: number; trifecta: number };
 export type Animal = Attributes & { name: string; active: boolean };
 type Attributes = {
@@ -57,12 +66,12 @@ const MARGINS: Margins = { win: 10, place: 6, show: 6, quinella: 18, exacta: 18,
 export const DEFAULT_RULES: Record<Sport, Rules> = {
   dogs: {
     betting: 240_000, results: 8_500, margins: MARGINS, animals: DOG_NAMES.map((name) => newAnimal('dogs', name)),
-    field: SPORTS.dogs.field,
+    field: SPORTS.dogs.field, pace: FASTER,
   },
   horses: {
     betting: 80_000, results: 12_500, margins: { ...MARGINS, win: 12, place: 8, show: 8 },
     animals: HORSE_NAMES.map((name) => newAnimal('horses', name)),
-    field: SPORTS.horses.field,
+    field: SPORTS.horses.field, pace: FASTER,
   },
   motorbikes: {
     betting: 80_000, results: 12_500, margins: { ...MARGINS, win: 12, place: 8, show: 8 },

@@ -18,6 +18,8 @@ type Props = {
   raceId: number;
   runners: Runners;
   seconds: number;
+  /** Running speed in percent. */
+  pace: number;
   /** They wait in the traps until there is a result to run to. */
   result: RaceResult | null;
   /** Seconds since the traps opened on screen. Negative before that. */
@@ -53,7 +55,7 @@ export function prepareRace(sport: Sport, runners: Runners) {
 }
 
 export function RaceTrack({
-  sport, raceId, runners, seconds, result, clock, run = 0, live = false, full = false, heading, controls, children,
+  sport, raceId, runners, seconds, pace, result, clock, run = 0, live = false, full = false, heading, controls, children,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<RaceView>(null);
@@ -76,6 +78,7 @@ export function RaceTrack({
       traps: runners.map((r) => r.trap),
       numbers: runners.map(numberOf),
       seconds,
+      pace,
       clock: now,
       still,
       onOrder: setOrder,
@@ -104,21 +107,21 @@ export function RaceTrack({
       setCaption('');
     };
     // Runners never change for a race, so its id and run are enough.
-  }, [raceId, run, seconds, live]);
+  }, [raceId, run, seconds, pace, live]);
 
   const started = result !== null;
   useEffect(() => {
     if (!result) return;
-    const race = planRace(sport, result, seconds);
+    const race = planRace(sport, result, seconds, pace);
     const clips = CLIPS[sport];
     lines.current = callRace(race, new Map(runners.map((r) => [r.trap, voiceOf(sport, r, clips)])), clips);
     view.current?.setResult(result);
     sound.current?.setRace(lines.current, seconds, race.last);
-  }, [raceId, run, started, seconds, live]);
+  }, [raceId, run, started, seconds, pace, live]);
 
   useEffect(() => sound.current?.setMuted(!wanted), [wanted]);
 
-  useEffect(() => view.current?.setZoom(ZOOMS[zoom]), [zoom, raceId, run, seconds, live]);
+  useEffect(() => view.current?.setZoom(ZOOMS[zoom]), [zoom, raceId, run, seconds, pace, live]);
 
   return (
     <div className={full ? 'track track-full' : 'track'}>

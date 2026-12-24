@@ -1,10 +1,10 @@
 import { saveRules } from '@/app/admin/actions';
 import { getDb } from '@/lib/db';
 import { BET_TYPE } from '@/lib/format';
-import type { Margins } from '@/lib/racing';
+import { PACES, type Margins } from '@/lib/racing';
 import { nextRules } from '@/lib/schedule';
 import { requireAdmin } from '@/lib/session';
-import { SPORTS, type Sport } from '@/lib/sports';
+import { isMotor, SPORTS, type Sport } from '@/lib/sports';
 import { ActionForm } from './ActionForm';
 import { RaceControl } from './RaceControl';
 
@@ -16,6 +16,8 @@ export async function RaceRules({ sport }: { sport: Sport }) {
   const fields = [
     ['betting', 'Betting open (seconds)', rules.betting / 1000, 15, 3600],
     ['results', 'Result on screen (seconds)', rules.results / 1000, 8.5, 300],
+    // Dogs and horses only: motorbikes and cars already race at their own speeds.
+    ...(isMotor(sport) ? [] : [['pace', 'Running speed (%)', rules.pace ?? 100, PACES.least, PACES.most] as const]),
     ...bets.map((type) => {
       const key = type.toLowerCase() as keyof Margins;
       return [key, `${BET_TYPE[type]} margin (%)`, rules.margins[key], 0, 50] as const;
@@ -28,8 +30,10 @@ export async function RaceRules({ sport }: { sport: Sport }) {
       <section className="panel">
         <h2>Timing and odds</h2>
         <p className="muted">
-          The margin is the house’s share: a higher one means lower odds. Changes start with the next race, so a race
-          never changes while people are betting on it.
+          The margin is the house’s share: a higher one means lower odds.{' '}
+          {!isMotor(sport) && `Running speed is how fast the ${many} run: 100% is their first pace, more is faster. A race
+          still lasts as long, so the schedule does not change. `}
+          Changes start with the next race, so a race never changes while people are betting on it.
         </p>
         <ActionForm action={saveRules} button="Save" className="fields">
           <input type="hidden" name="sport" value={sport} />
