@@ -1,13 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { credits } from '@/lib/format';
 import type { Rights } from '@/lib/games';
 import type { SpinRoom } from '@/lib/room';
 import { soundChoice } from '@/lib/sound';
 import { preloadSpin } from '@/lib/spin-sound';
-import { colourOf, type Spot } from '@/lib/spin-rules';
+import { colourOf, spotName, type Spot } from '@/lib/spin-rules';
 import type { Ticket } from '@/lib/tickets';
 import { FullscreenButton } from './FullscreenButton';
 import { GameCards } from './GameCard';
@@ -15,6 +15,8 @@ import { SpinBoard } from './SpinBoard';
 import { SpinSlip, type SpinLine } from './SpinSlip';
 import { SpinStage } from './SpinStage';
 import { SpinWheel } from './SpinWheel';
+import { KeyBar } from './KeyBar';
+import { focusStake, useShortcuts } from './useShortcuts';
 import { countdown, useServerClock } from './useServerClock';
 
 type Props = {
@@ -36,15 +38,13 @@ export function SpinTable({ room, signedIn, onSold, intro, rights }: Props) {
   const [choice, setChoice] = useState<{ id: number; watch: boolean }>();
   const leave = useCallback(() => setChoice({ id: room.id, watch: false }), [room.id]);
   const watching = choice?.id === room.id ? choice.watch : !intro;
+  const side = useRef<HTMLElement>(null);
   useEffect(() => {
     if (soundChoice.read()) preloadSpin();
   }, []);
 
   const closed = now >= room.closesAt;
   const open = !closed && room.betting && !room.void;
-  if (closed && !room.void && watching) {
-    return <SpinStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
-  }
 
   // A ticket being made only counts for the spin it was started on.
   const lines = draft.spinId === room.id ? draft.lines : [];
@@ -53,6 +53,35 @@ export function SpinTable({ room, signedIn, onSold, intro, rights }: Props) {
     if (lines.some((line) => line.spot === spot)) change(lines.filter((line) => line.spot !== spot));
     else if (lines.length < MAX_LINES) change([...lines, { spot, stake: lines.at(-1)?.stake ?? '10' }]);
   };
+
+  // Keyboard: a number and Space, 1 2 or 3 and D for a dozen, O E R B for odd, even, red and black, C clears the ticket.
+  /** Puts a bet on the ticket. Returns why it can't, if it can't. Pressing it again does not take it off, as a click does. */
+  const add = (spot: Spot) => {
+    if (lines.some((line) => line.spot === spot)) return `${spotName(spot)} is already on the ticket.`;
+    if (lines.length >= MAX_LINES) return `A ticket holds up to ${MAX_LINES} bets.`;
+    change([...lines, { spot, stake: lines.at(-1)?.stake ?? '10' }]);
+  };
+  const shortcuts = useShortcuts({
+    on: open && !!onSold,
+    keys: {
+      ' ': (typed) => {
+        if (typed === '') return 'Type a number first, then press Space.';
+        const n = Number(typed);
+        return n > 36 ? 'The wheel’s numbers are 0 to 36.' : add(`N${n}`);
+      },
+      d: (typed) => (typed === '1' || typed === '2' || typed === '3' ? add(`D${typed}`) : 'Type 1, 2 or 3 for the dozen, then press D.'),
+      o: () => add('ODD'),
+      e: () => add('EVEN'),
+      r: () => add('RED'),
+      b: () => add('BLACK'),
+      c: () => change([]),
+    },
+    onEnter: () => (focusStake(side.current) ? undefined : 'Add a bet first, then press Enter to type its stake.'),
+  });
+
+  if (closed && !room.void && watching) {
+    return <SpinStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
+  }
 
   const [last] = room.before;
   const won = room.lastBets.reduce((sum, bet) => sum + (bet.status === 'WON' ? bet.paid : 0), 0);
@@ -99,9 +128,25 @@ export function SpinTable({ room, signedIn, onSold, intro, rights }: Props) {
           </section>
           <p className="fingerprint">Result fingerprint (SHA-256), set before betting opened: {room.hash}</p>
         </div>
-        <aside className="room-side">
+        <aside className="room-side" ref={side}>
           {onSold ? (
-            <SpinSlip key={room.id} room={room} open={open} lines={lines} onChange={change} onSold={onSold} />
+            <SpinSlip
+              key={room.id} room={room} open={open} lines={lines} onChange={change} onSold={onSold}
+              keyboard={open && (
+                <KeyBar
+                  typed={shortcuts.typed} error={shortcuts.error}
+                  help={[
+                    [['17', 'Space'], 'Number 17'],
+                    [['1', 'D'], 'First dozen, 1 to 12. 2 D is 13 to 24, 3 D is 25 to 36'],
+                    [['O'], 'Odd'],
+                    [['E'], 'Even'],
+                    [['R'], 'Red'],
+                    [['B'], 'Black'],
+                    [['C'], 'Clears the ticket'],
+                  ]}
+                />
+              )}
+            />
           ) : !signedIn ? (
             <section className="panel page">
               <h2>Have a place of your own?</h2>

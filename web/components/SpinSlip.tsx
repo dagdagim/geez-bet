@@ -9,7 +9,7 @@ import type { SpinRoom } from '@/lib/room';
 import { mostSpin, numbersOf, spinOdds, spotName, type Spot } from '@/lib/spin-rules';
 import type { Ticket } from '@/lib/tickets';
 import { SpotChip } from './BetPick';
-import { stakeKeys } from './useShortcuts';
+import { STAKE, stakeKeys } from './useShortcuts';
 
 const MAX_LINES = 8; // as lib/tickets.ts allows
 
@@ -22,10 +22,12 @@ type Props = {
   lines: SpinLine[];
   onChange: (lines: SpinLine[]) => void;
   onSold: (ticket: Ticket) => void;
+  /** The keyboard shortcuts, at the top. */
+  keyboard?: React.ReactNode;
 };
 
 /** The ticket being made. Printing it sells it. */
-export function SpinSlip({ room, open, lines, onChange, onSold }: Props) {
+export function SpinSlip({ room, open, lines, onChange, onSold, keyboard }: Props) {
   const [error, setError] = useState('');
   const [busy, start] = useTransition();
   const stakes = lines.map((line) => parseStake(line.stake));
@@ -52,6 +54,7 @@ export function SpinSlip({ room, open, lines, onChange, onSold }: Props) {
   return (
     <section className="panel slip" aria-labelledby="slip-title">
       <h2 id="slip-title">New ticket</h2>
+      {keyboard}
       {!open ? (
         <p className="muted">No bets are being taken right now.</p>
       ) : lines.length === 0 ? (
@@ -69,7 +72,7 @@ export function SpinSlip({ room, open, lines, onChange, onSold }: Props) {
                   <input
                     aria-label={`Stake on ${spotName(line.spot)}`} inputMode="decimal" autoComplete="off" value={line.stake}
                     aria-invalid={stakes[i] === null} onChange={(event) => setStake(event.target.value, i)}
-                    onKeyDown={stakeKeys(enter)}
+                    {...{ [STAKE]: i === lines.length - 1 ? 'now' : '' }} onKeyDown={stakeKeys(enter)}
                   />
                   <button
                     type="button" className="link-button" aria-label={`Remove ${spotName(line.spot)}`}
