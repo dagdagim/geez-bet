@@ -216,18 +216,28 @@ def smooth_stations(points, xs):
     return [at(x) for x in xs]
 
 def livery_texture(n, main, second, ink):
-    """The car's paint, stripes, number and name, drawn flat in x and z and thrown onto its side."""
+    """The car's paint, drawn flat in x and z and thrown onto its side, as a GT team paints one: a dark sill, a sweep of
+    the second colour from the nose to the tail, a white pinstripe along it, the number on the door and made-up sponsors."""
     from PIL import Image, ImageDraw, ImageFont
     W_, H_ = 3000, 800; X0, X1, Z0, Z1 = -.3, 4.9, 0., 1.4
     px = lambda x, z: ((x - X0) / (X1 - X0) * W_, (1 - (z - Z0) / (Z1 - Z0)) * H_)
     srgb = lambda c: tuple(int(255 * (v ** (1 / 2.2))) for v in c)
+    dark = sum(main) < .3
     im = Image.new('RGB', (W_, H_), srgb(main)); d = ImageDraw.Draw(im)
-    d.polygon([px(-.3, .44), px(4.9, .40), px(4.9, .52), px(-.3, .58)], fill=srgb(second))       # a band along the side
-    d.polygon([px(-.3, .62), px(4.9, .57), px(4.9, .6), px(-.3, .65)], fill=srgb(second))
+    sweep = [(4.9, .5), (3.3, .62), (2.1, .8), (.9, .9), (-.3, .93), (-.3, .74), (.9, .71), (2.0, .62), (3.2, .44), (4.9, .36)]
+    d.polygon([px(*p) for p in sweep], fill=srgb(second))
+    line = [px(*p) for p in sweep[5:]]
+    d.line(line, fill=(236, 236, 232), width=10)
+    d.polygon([px(-.3, 0), px(4.9, 0), px(4.9, .27), px(-.3, .29)], fill=(22, 22, 25))      # the sill, in carbon
+    font = lambda s: ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf', int(s))
+    box = srgb(second) if dark else (18, 18, 20)
+    x0, z0, x1, z1 = 1.4, .42, 1.93, .55                                                  # a sponsor at the front of the door
+    d.rounded_rectangle([px(x0, z1), px(x1, z0)], 12, fill=box)
+    d.text(((px(x0, 0)[0] + px(x1, 0)[0]) / 2, px(0, (z0 + z1) / 2)[1]), 'GREYHOUSE', fill=(240, 240, 236), font=font(48), anchor='mm')
     cx, cz = px(2.45, .56); r = .21 / (Z1 - Z0) * H_
+    d.ellipse([cx - r - 8, cz - r - 8, cx + r + 8, cz + r + 8], fill=(18, 18, 20))
     d.ellipse([cx - r, cz - r, cx + r, cz + r], fill=(240, 240, 236))
-    font = ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf', int(r * 1.5))
-    d.text((cx, cz + r * .04), str(n), fill=srgb(ink), font=font, anchor='mm')
+    d.text((cx, cz + r * .04), str(n), fill=srgb(ink), font=font(r * 1.5), anchor='mm')
     path = OUT + f'livery-{n}.png'; im.save(path); return path, (X0, X1, Z0, Z1)
 
 def painted(name, n, main, second, ink):
@@ -245,56 +255,64 @@ def painted(name, n, main, second, ink):
     return m
 
 def build_car(n):
+    """A GT race car: long and low, a long bonnet and a fastback roof, the arches tight round big wheels on slicks, and
+    the aero a real one carries: splitter and dive planes, skirts, a diffuser and a high wing on swan-neck mounts."""
     main, second, ink = LIVERY[n]
     PAINT = painted('paint', n, main, second, ink); PLAIN = paint('plain', main)
     caliper = mat('caliper', (.9, .55, .02) if n != 5 else (.85, .05, .03), .35, coat=.8)
-    R, RIM_R, WIDTH = .345, .245, .30
-    RX, FX = .92, 3.57                                                 # rear and front axles
-    xs = [-.05 + 4.67 * k / 80 for k in range(81)]
-    top = smooth_stations([(-.05, .7), (.02, .86), (.12, .95), (.9, .985), (1.45, .99), (2.1, .965), (3.25, .9), (3.85, .8),
-                           (4.3, .67), (4.52, .55), (4.62, .38)], xs)
-    bottom = smooth_stations([(-.05, .26), (.2, .14), (.5, .12), (4.3, .12), (4.55, .15), (4.62, .2)], xs)
-    width = smooth_stations([(-.05, .86), (.25, .93), (RX, .99), (1.4, .965), (2.5, .955), (3.1, .97), (FX, .99), (4.25, .95), (4.62, .8)], xs)
+    R, RIM_R, WIDTH = .35, .275, .32
+    RX, FX = .95, 3.6                                                  # rear and front axles
+    xs = [-.1 + 4.82 * k / 96 for k in range(97)]
+    top = smooth_stations([(-.1, .8), (-.05, .93), (.06, .975), (.4, .955), (RX, .985), (1.55, .925), (2.3, .88), (3.0, .86),
+                           (FX, .89), (3.98, .8), (4.32, .67), (4.56, .52), (4.72, .34)], xs)
+    bottom = smooth_stations([(-.1, .24), (.15, .12), (.5, .09), (4.3, .09), (4.6, .13), (4.72, .2)], xs)
+    width = smooth_stations([(-.1, .85), (.3, .95), (RX, 1.), (1.5, .93), (2.4, .92), (3.1, .95), (FX, 1.), (4.3, .96), (4.72, .82)], xs)
     SECTION = [(0, 0), (.72, 0), (.92, .03), (.985, .14), (1., .34), (.995, .5), (.975, .66), (.94, .8), (.87, .92), (.7, .985), (.4, 1.), (0, 1.)]
     body = loft('body', list(zip(xs, bottom, top, width)), SECTION, PAINT)
-    for cx in (RX, FX):                                                # wheel arches, cut out, with black liners
-        cut = cyl_y('arch', .425, -1.2, 1.2, BLACK, (cx, R), 96)
+    for cx in (RX, FX):                                                # wheel arches, cut tight round the tyres, with black liners
+        cut = cyl_y('arch', .39, -1.2, 1.2, BLACK, (cx, R), 96)
         b = body.modifiers.new('arch', 'BOOLEAN'); b.object = cut; b.operation = 'DIFFERENCE'; b.solver = 'EXACT'; cut.hide_render = True
         bm = bmesh.new(); segs = 64; rings = []
-        for y in (-.93, .93):
-            rings.append([bm.verts.new((cx + .42 * math.cos(a), y, R + .42 * math.sin(a))) for a in [math.radians(-25 + 230 * k / segs) for k in range(segs + 1)]])
+        for y in (-.95, .95):
+            rings.append([bm.verts.new((cx + .385 * math.cos(a), y, R + .385 * math.sin(a))) for a in [math.radians(-20 + 220 * k / segs) for k in range(segs + 1)]])
         for k in range(segs): bm.faces.new((rings[0][k], rings[0][k + 1], rings[1][k + 1], rings[1][k]))
         from_bm('liner', bm, BLACK)
-    cx_ = [1.3 + 2.12 * k / 40 for k in range(41)]
-    ctop = smooth_stations([(1.3, .95), (1.86, 1.13), (2.15, 1.19), (2.7, 1.18), (3.0, 1.1), (3.42, .92)], cx_)
-    cw = smooth_stations([(1.3, .8), (2.2, .82), (3.0, .8), (3.42, .78)], cx_)
-    cabin = loft('cabin', [(x, .9, t, w) for x, t, w in zip(cx_, ctop, cw)], [(0, 0), (1., 0), (1., .08), (.95, .45), (.86, .78), (.66, .96), (.3, 1.), (0, 1.)], GLASS)
+    cx_ = [.42 + 2.94 * k / 48 for k in range(49)]                      # the glasshouse: a fastback, set well back
+    ctop = smooth_stations([(.42, .93), (1.0, 1.02), (1.6, 1.12), (2.05, 1.165), (2.45, 1.16), (2.8, 1.08), (3.1, .96), (3.36, .84)], cx_)
+    cw = smooth_stations([(.42, .7), (1.2, .76), (2.2, .8), (3.0, .8), (3.36, .78)], cx_)
+    cabin = loft('cabin', [(x, .78, t, w) for x, t, w in zip(cx_, ctop, cw)], [(0, 0), (1., 0), (1., .08), (.95, .45), (.86, .78), (.66, .96), (.3, 1.), (0, 1.)], GLASS)
     cabin.data.materials.append(PLAIN)
-    for f in cabin.data.polygons:                                       # a painted roof and pillars round the glass
-        x, y, z = f.center
-        if (z > 1.1 and 1.9 < x < 2.78 and abs(f.normal.z) > .55) or 1.92 < x < 2.02 or z < .97: f.material_index = 1
-    # carbon splitter, skirts and diffuser
-    slab('splitter', [(3.95, .07), (4.76, .07), (4.76, .095), (3.95, .1)], -.93, .93, CARBON, .01, 2)
-    slab('skirt', [(1.33, .09), (3.1, .09), (3.1, .2), (1.33, .2)], -.985, -.8, CARBON, .015, 2)
-    slab('diffuser', [(-.12, .1), (.35, .1), (.3, .28), (-.05, .3)], -.8, .8, CARBON, .01, 2)
-    for x in (2.03, 3.1):                                               # the door's shut lines
-        flat('shut', [(x, .26), (x + .012, .26), (x + .012, .9), (x, .9)], -1.003, BLACK, .0)
-    for k in range(4):                                                  # louvres behind the front wheel, an intake before the back one
-        flat('vent', [(3.0 + k * .045, .42), (3.03 + k * .045, .42), (3.05 + k * .045, .7), (3.02 + k * .045, .7)], -.972, BLACK, .0)
-    flat('intake', [(1.46, .64), (1.78, .66), (1.78, .8), (1.6, .79)], -.968, BLACK, .0)
-    flat('hook', [(4.5, .2), (4.62, .2), (4.62, .23), (4.5, .23)], -.83, mat('hookc', (.9, .3, .02), .4), .0)
-    flat('tail', [(-.04, .74), (.06, .78), (.1, .9), (-.0, .88)], -.88, RED_LAMP, .002)
-    flat('head', [(4.18, .66), (4.42, .58), (4.54, .5), (4.42, .61), (4.22, .7)], -.97, HEAD_LAMP, .002)
-    slab('mirror-arm', [(3.08, .93), (3.14, .93), (3.14, .99), (3.08, .99)], -.9, -.78, CARBON, .005, 2)
-    slab('mirror', [(2.98, .95), (3.24, .96), (3.22, 1.06), (3.02, 1.07)], -1.04, -.9, PLAIN, .025, 3)
-    slab('wing', [(-.2, 1.2), (.02, 1.252), (.3, 1.262), (.36, 1.247), (.04, 1.222)], -.93, .93, CARBON, .006, 2)
-    slab('flap', [(.22, 1.27), (.38, 1.3), (.42, 1.295), (.26, 1.268)], -.93, .93, CARBON, .004, 2)
-    for y in (-.95, .93): slab('plate', [(-.22, 1.12), (.44, 1.14), (.44, 1.33), (-.22, 1.31)], y, y + .015, CARBON, .004, 2)
-    for y in (-.42, .4): slab('stand', [(.08, .9), (.18, .9), (.16, 1.23), (.1, 1.23)], y, y + .02, CARBON, .004, 2)
-    cyl_y('exhaust', .042, -1.03, -.8, CHROME, (1.27, .21)); disc_y('exhaust-hole', .03, -1.031, BLACK, (1.27, .21))
-    wheel('rear', RX, R, R, RIM_R, WIDTH, -.97, 10, caliper, False)
-    wheel('front', FX, R, R, RIM_R, WIDTH, -.97, 10, caliper, True)
-    return {'middle_x': 2.31, 'wheels': [(RX, R, R), (FX, R, R)], 'front': 4.76, 'back': -.22, 'top': 1.33}
+    for f in cabin.data.polygons:                                       # painted roof, rear pillars and the sill under the glass
+        x, y, z = f.center; nz = abs(f.normal.z)
+        if z < .9 or (x < 1.45 and nz < .75) or (z > 1.1 and 1.45 < x < 2.55 and nz > .55) or (2.78 < x < 2.86 and nz < .75):
+            f.material_index = 1
+    # carbon aero: splitter with end plates and dive planes, skirts, a diffuser
+    slab('splitter', [(3.98, .055), (4.84, .055), (4.84, .085), (3.98, .095)], -1., 1., CARBON, .008, 2)
+    slab('splitter-end', [(4.5, .06), (4.82, .06), (4.8, .2), (4.55, .24)], -1.01, -.985, CARBON, .004, 2)
+    for z, x0 in ((.36, 4.42), (.47, 4.36)):
+        slab('canard', [(x0, z), (x0 + .26, z - .03), (x0 + .28, z - .015), (x0 + .02, z + .02)], -1.02, -.93, CARBON, .004, 2)
+    slab('skirt', [(1.36, .07), (3.2, .07), (3.2, .19), (1.36, .21)], -1.005, -.82, CARBON, .012, 2)
+    slab('diffuser', [(-.2, .09), (.4, .09), (.34, .27), (-.1, .32)], -.82, .82, CARBON, .008, 2)
+    for y in (-.8, -.4, 0., .4):
+        slab('strake', [(-.2, .09), (.25, .09), (.2, .2), (-.18, .3)], y, y + .012, CARBON, .002, 1)
+    for x in (1.98, 3.08):                                              # the door's shut lines
+        flat('shut', [(x, .24), (x + .012, .24), (x + .012, .86), (x, .86)], -.995, BLACK, .0)
+    for k in range(5):                                                  # the vents behind the front wheel
+        flat('vent', [(2.92 + k * .045, .38), (2.95 + k * .045, .38), (2.98 + k * .045, .7), (2.95 + k * .045, .7)], -.965, BLACK, .0)
+    flat('hook', [(4.52, .17), (4.64, .17), (4.64, .2), (4.52, .2)], -.83, mat('hookc', (.9, .3, .02), .4), .0)
+    flat('tail', [(-.08, .78), (.04, .82), (.08, .92), (-.04, .9)], -.86, RED_LAMP, .002)
+    flat('head', [(4.16, .64), (4.44, .56), (4.58, .47), (4.46, .6), (4.22, .69)], -.965, HEAD_LAMP, .002)
+    slab('mirror-arm', [(2.92, .9), (2.98, .9), (2.98, .97), (2.92, .97)], -.9, -.76, CARBON, .005, 2)
+    slab('mirror', [(2.82, .93), (3.08, .94), (3.06, 1.03), (2.86, 1.04)], -1.03, -.89, PLAIN, .025, 3)
+    slab('wing', [(-.28, 1.27), (-.02, 1.33), (.26, 1.345), (.33, 1.33), (.0, 1.295)], -.95, .95, CARBON, .006, 2)
+    slab('flap', [(.18, 1.355), (.36, 1.39), (.4, 1.385), (.22, 1.35)], -.95, .95, CARBON, .004, 2)
+    for y in (-.97, .955): slab('plate', [(-.32, 1.17), (.44, 1.2), (.44, 1.44), (-.32, 1.41)], y, y + .015, CARBON, .004, 2)
+    for y in (-.42, .4):                                                # swan-neck mounts: up from the boot lid, over and down onto the wing
+        slab('neck', [(.36, .94), (.46, .94), (.42, 1.2), (.3, 1.39), (.18, 1.4), (.2, 1.35), (.3, 1.33), (.36, 1.2)], y, y + .02, CARBON, .004, 2)
+    cyl_y('exhaust', .045, -1.03, -.82, CHROME, (1.5, .2)); disc_y('exhaust-hole', .033, -1.031, BLACK, (1.5, .2))
+    wheel('rear', RX, R, R, RIM_R, WIDTH, -.985, 10, caliper, False)
+    wheel('front', FX, R, R, RIM_R, WIDTH, -.985, 10, caliper, True)
+    return {'middle_x': 2.31, 'wheels': [(RX, R, R), (FX, R, R)], 'front': 4.84, 'back': -.32, 'top': 1.44}
 
 # ---------------------------------------------------------------- the motorbike and its rider
 def blob(family, parts, m, res=.012):
@@ -419,8 +437,8 @@ for n in NUMBERS:
     for o in list(sc.objects):
         if o.type == 'CAMERA': bpy.data.objects.remove(o)
     if KIND == 'car':
-        info = build_car(n); W_PX, H_PX, WIDTH_M = 1400, 460, 5.3
-        cam = camera(2.28, WIDTH_M, W_PX, H_PX, look_z=.62)
+        info = build_car(n); W_PX, H_PX, WIDTH_M = 1400, 460, 5.65
+        cam = camera(2.26, WIDTH_M, W_PX, H_PX, look_z=.7)
     else:
         info = build_bike(n); W_PX, H_PX, WIDTH_M = 900, 540, 2.7
         cam = camera(1.06, WIDTH_M, W_PX, H_PX, look_z=.66)

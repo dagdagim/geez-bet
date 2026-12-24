@@ -25,7 +25,9 @@ SUIT = {1: 'black leather racing suit with red shoulders, white helmet', 2: 'bla
         3: 'black leather racing suit with white shoulders, navy blue helmet', 4: 'white leather racing suit with black shoulders, gold helmet',
         5: 'black leather racing suit with orange shoulders, black helmet', 6: 'black leather racing suit with green shoulders, white helmet'}
 if KIND == 'car':
-    WIDTH, STRENGTH, CONTROL = 1344, .45, .8
+    # Free enough that paint, carbon and rubber read as a photograph and not a model; held enough that the wheels stay
+    # where the race turns them and the outline stays the render's.
+    WIDTH, STRENGTH, CONTROL = 1344, .55, .7
 else:
     # Any closer to the render and the rider stays a doll; any freer and the wheels leave the places the race turns.
     WIDTH, STRENGTH, CONTROL = 896, .65, .5
@@ -34,8 +36,9 @@ NEG = ('cartoon, toy, plastic, 3d render, cgi, clay, mannequin, robot, doll, act
 
 def words(n):
     if KIND == 'car':
-        return (f'professional motorsport photograph, {COLOURS[n]} GT race car, number {n}, glossy paint, carbon fibre wing, '
-                'racing slick tyres, alloy wheels, sharp focus, highly detailed, realistic, 8k, plain dark grey background')
+        return (f'professional motorsport photograph, side view of a real {COLOURS[n]} GT3 endurance race car on a race track, '
+                f'number {n}, sponsor decals, glossy paint, carbon fibre splitter and rear wing, racing slick tyres, '
+                'centre lock wheels, sharp focus, DSLR, highly detailed, plain dark grey background')
     # Kept under CLIP's 77 tokens, so the backdrop is still read.
     return (f'professional motorsport photograph, side view of a real human motorcycle racer riding a {COLOURS[n]} superbike '
             f'on a race track, tucked down behind the windscreen, {SUIT[n]} with a mirrored visor, gloves, racing boots, '
@@ -50,9 +53,10 @@ pipe.load_lora_weights(MODELS + 'lcm'); pipe.fuse_lora(); pipe.set_progress_bar_
 meta = json.load(open(HERE + KIND + '.json'))
 
 # Where the number is painted, in render pixels. Every car has the same body and every bike the same fairing, so it is
-# the same place on all six: the white disc on a car's door; the white panels low on a bike's fairing and on its tail.
-DISCS = {'car': [(748, 272, 61)], 'bike': []}
-BOXES = {'car': [], 'bike': []}
+# the same place on all of them: the white disc on a car's door and the sponsor's black box before it. The photo pass
+# would scramble their writing.
+DISCS = {'car': [(749, 289, 60)], 'bike': []}
+BOXES = {'car': [[(470, 290), (619, 290), (619, 331), (470, 331)]], 'bike': []}
 
 def number_mask(w, h):
     from PIL import ImageDraw

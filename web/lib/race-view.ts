@@ -104,12 +104,12 @@ const LOOKS: Record<Sport, Look> = {
   },
   cars: {
     sheet: 'car-', shadow: null, frames: 1, columns: 1,
-    // From art/render/car.json: 0.00382 m to the picture pixel.
-    cell: { width: 1400, height: 460, middle: 707.8, ground: 391.3, shadow: 0 },
-    unit: 0.6306, stride: 1, nose: 404,
+    // From art/render/car.json: 0.00407 m to the picture pixel.
+    cell: { width: 1400, height: 460, middle: 712.3, ground: 401, shadow: 0 },
+    unit: 0.6721, stride: 1, nose: 417,
     lane: (n) => 12 + (6 - n) * 2.4, pack: 18, rail: 27.5, camera: 2.4, near: [11, 19], clear: 0,
     surface: 'asphalt', edge: 9.8, hare: false,
-    wheels: [{ x: 319.9, y: 335.6, r: 95.9 }, { x: 1060.5, y: 335.6, r: 95.9 }], mask: 'car-mask',
+    wheels: [{ x: 356.5, y: 347.4, r: 91.3 }, { x: 1051.4, y: 347.4, r: 91.3 }], mask: 'car-mask',
     dust: { soft: 0.4, grain: '#262626', size: 2 }, early: 0.2, focus: [0.5, 0.5],
     scenery: { start: null, stadium: 'm-stadium', infield: 'h-infield', rail: 'm-rail', railMoving: 'm-rail-moving', traps: null },
     railFoot: -0.09,
