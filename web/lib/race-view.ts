@@ -210,7 +210,7 @@ export function createRaceView(
   options: {
     sport: Sport;
     traps: number[];
-    /** The number each of `traps` wears, which picks its picture: a bike's own, when races draw from a pool of bikes. */
+    /** The number each of `traps` wears, which picks its picture: a bike's or car's own, when races draw from a pool. */
     numbers: number[];
     seconds: number;
     /** Seconds since the traps opened. Negative before that. */

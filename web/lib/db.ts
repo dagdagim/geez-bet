@@ -315,6 +315,10 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
   async (db, now) => {
     if (await db.get('SELECT 1 FROM programmes LIMIT 1')) await changeRules(db, 'motorbikes', now, { pool: SPORTS.motorbikes.pool });
   },
+  // And each car race its six cars from fifteen, in the same way.
+  async (db, now) => {
+    if (await db.get('SELECT 1 FROM programmes LIMIT 1')) await changeRules(db, 'cars', now, { pool: SPORTS.cars.pool });
+  },
 ];
 
 const queries = ({ query }: Connection): Queries => ({
