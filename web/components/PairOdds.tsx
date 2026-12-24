@@ -1,6 +1,6 @@
 import { decimal } from '@/lib/format';
 import type { Room } from '@/lib/room';
-import { numbersTo, SPORTS } from '@/lib/sports';
+import { numberOf, numbersTo, SPORTS } from '@/lib/sports';
 import { oddsOf } from './Racecard';
 import { Trap } from './Trap';
 
@@ -22,13 +22,13 @@ export function PairOdds({ room }: { room: Room }) {
               <thead>
                 <tr>
                   <td />
-                  {numbers.map((trap) => <th key={trap} scope="col"><Trap n={trap} sport={sport} small /></th>)}
+                  {numbers.map((trap) => <th key={trap} scope="col"><Trap n={numberOf(room.runners[trap - 1])} sport={sport} small /></th>)}
                 </tr>
               </thead>
               <tbody>
                 {numbers.map((first) => (
                   <tr key={first}>
-                    <th scope="row"><Trap n={first} sport={sport} small /></th>
+                    <th scope="row"><Trap n={numberOf(room.runners[first - 1])} sport={sport} small /></th>
                     {numbers.map((second) => (
                       <td key={second}>
                         {first !== second && decimal(oddsOf(room, type === 'EXACTA'

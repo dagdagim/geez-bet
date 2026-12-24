@@ -11,6 +11,8 @@ export type Condition = 'FAST' | 'NORMAL' | 'WET' | 'HEAVY';
 type SportInfo = {
   /** How many run in a new race. */
   field: number;
+  /** Motor races only: how many bikes there are, of which each race draws its own `field`. */
+  pool?: number;
   bets: BetType[];
   /** Seconds the winner takes to reach the line on screen. */
   seconds: number;
@@ -61,6 +63,7 @@ export const SPORTS: Record<Sport, SportInfo> = {
   },
   motorbikes: {
     field: 6,
+    pool: 15,
     bets: ['WIN', 'PLACE', 'SHOW', 'QUINELLA', 'EXACTA', 'TRIFECTA'],
     seconds: 18,
     page: '/motorbikes', results: '/results/motorbikes', title: 'Motorbikes', race: 'Motorbike race',
@@ -103,6 +106,12 @@ export const raceName = (raceId: number) => `${SPORTS[sportOf(raceId)].race} ${r
 export type Selection = { type: BetType; first: number; second: number | null; third?: number | null };
 /** The runners of a bet, in the order they were picked. */
 export const runnersOf = ({ first, second, third }: Selection) => [first, second, third].filter((n) => n != null);
+
+/**
+ * The number a runner wears and the screens and tickets show: its own bike's, when races draw from a pool of bikes, or
+ * else its trap. Bets and odds go by the trap.
+ */
+export const numberOf = (runner: { trap: number; number?: number }) => runner.number ?? runner.trap;
 
 /** How many runners a bet is on. */
 export const SIZE: Record<BetType, number> = { WIN: 1, PLACE: 1, SHOW: 1, QUINELLA: 2, EXACTA: 2, TRIFECTA: 3 };

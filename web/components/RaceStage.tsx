@@ -5,7 +5,7 @@ import { BET_TYPE, credits } from '@/lib/format';
 import { START_DELAY } from '@/lib/race-plan';
 import { payout } from '@/lib/payout';
 import type { Room } from '@/lib/room';
-import { runnersOf } from '@/lib/sports';
+import { numberOf, runnersOf } from '@/lib/sports';
 import { FullscreenButton } from './FullscreenButton';
 import { Icon } from './Icon';
 import { RaceTrack } from './RaceTrack';
@@ -71,7 +71,7 @@ export function RaceStage({ room, now, serverTime, onLeave }: Props) {
             {room.result!.order.slice(0, 3).map((trap, i) => (
               <div key={trap}>
                 <span>{['1st', '2nd', '3rd'][i]}</span>
-                <Trap n={trap} sport={room.sport} /> <strong>{room.runners[trap - 1].name}</strong>
+                <Trap n={numberOf(room.runners[trap - 1])} sport={room.sport} /> <strong>{room.runners[trap - 1].name}</strong>
               </div>
             ))}
             {room.bets.length > 0 && (
@@ -86,7 +86,7 @@ export function RaceStage({ room, now, serverTime, onLeave }: Props) {
             {bets.slice(0, SHOWN).map((bet) => (
               <li key={bet.id} className={bet.status === 'WON' ? 'stage-won' : undefined}>
                 {BET_TYPE[bet.type]}
-                {runnersOf(bet).map((n) => <Trap key={n} n={n} sport={room.sport} small />)}
+                {runnersOf(bet).map((n, i) => <Trap key={n} n={bet.numbers[i]} sport={room.sport} small />)}
                 {bet.status === 'OPEN' ? (
                   <strong>can win {credits(payout(bet.stake, bet.odds))}</strong>
                 ) : (

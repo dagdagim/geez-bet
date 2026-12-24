@@ -30,9 +30,9 @@ const raceIn = (p: Programme, now: number) => p.firstId + Math.floor((now - p.st
 function rulesIn({ firstId, betting, results, card }: Programme): Rules {
   const sport = sportOf(firstId);
   // Rules saved before there were horses call the animals dogs, and those saved before the field was in them ran 8 horses.
-  const { dogs, animals = dogs, margins, field = sport === 'horses' ? 8 : 6 } = JSON.parse(card);
+  const { dogs, animals = dogs, margins, field = sport === 'horses' ? 8 : 6, pool } = JSON.parse(card);
   // Rules saved before a kind of bet existed have no margin for it.
-  return { betting, results, animals, field, margins: { ...DEFAULT_RULES[sport].margins, ...margins } };
+  return { betting, results, animals, field, ...(pool && { pool }), margins: { ...DEFAULT_RULES[sport].margins, ...margins } };
 }
 function scheduleIn(all: Programme[], raceId: number): Schedule {
   const programme = programmeOf(all, raceId);

@@ -1,6 +1,9 @@
 // Decides what the commentator says and when. Every line describes the run as it is at that moment.
 import { distance, orderAt, type RacePlan } from './race-plan.ts';
-import type { Sport } from './sports.ts';
+import { numberOf, type Sport } from './sports.ts';
+
+// As art/voice.py records them, for runners whose own names are not recorded.
+const NUMBERS = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen'];
 
 /** Where each recorded line starts in its audio file and how long it lasts, in seconds. */
 type Spans = Record<string, number[]>;
@@ -13,9 +16,9 @@ const PAUSE = 0.14;
 const REPEAT = 8;
 
 /** What the commentator calls a runner: its name if that has been recorded, or else its number. */
-export function voiceOf(sport: Sport, runner: { trap: number; name: string }, clips: Clips) {
+export function voiceOf(sport: Sport, runner: { trap: number; number?: number; name: string }, clips: Clips) {
   if (Object.hasOwn(clips.names, runner.name)) return runner.name;
-  const number = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'][runner.trap - 1];
+  const number = NUMBERS[numberOf(runner) - 1];
   return `${sport === 'dogs' ? 'Trap' : 'Number'} ${number}`;
 }
 

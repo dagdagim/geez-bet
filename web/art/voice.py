@@ -6,7 +6,7 @@ import imageio_ffmpeg
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 SPORT = sys.argv[1]; HORSES = SPORT != 'dogs'   # every race but a dog race calls its runners by number, with the horses' lines
 names = re.findall(r"'([^']+)'", open(sys.argv[2]).read()); out = sys.argv[3]; os.makedirs(out, exist_ok=True)
-NUMBERS = ('One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight')
+NUMBERS = ('One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen')
 names += ['Number ' + n for n in NUMBERS] if HORSES else ['Trap ' + n for n in NUMBERS[:6]]  # for those whose own name is not recorded
 k = Kokoro('kmodel/kokoro-v1.0.onnx', 'kmodel/voices-v1.0.bin')
 style = k.get_voice_style('bm_george')*.6 + k.get_voice_style('bm_fable')*.4

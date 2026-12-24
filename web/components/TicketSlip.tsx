@@ -6,7 +6,7 @@ import { sell } from '@/app/ticket-actions';
 import { BET_TYPE, credits, decimal, parseStake } from '@/lib/format';
 import { mostPaid, payout } from '@/lib/payout';
 import type { Room } from '@/lib/room';
-import { runnersOf, type Selection } from '@/lib/sports';
+import { numberOf, runnersOf, type Selection } from '@/lib/sports';
 import type { Ticket } from '@/lib/tickets';
 import { oddsOf } from './Racecard';
 import { Trap } from './Trap';
@@ -59,7 +59,7 @@ export function TicketSlip({ room, open, lines, onLines, onRemove, onSold }: Pro
                   <div>
                     <strong>{BET_TYPE[line.type]}</strong> at {decimal(oddsOf(room, line))}
                     {traps.map((trap, j) => (
-                      <span className="slip-dog" key={trap}><Trap n={trap} sport={room.sport} small /> {names[j]}</span>
+                      <span className="slip-dog" key={trap}><Trap n={numberOf(room.runners[trap - 1])} sport={room.sport} small /> {names[j]}</span>
                     ))}
                     <span className="slip-wins">Wins {credits(payout(stakes[i] ?? 0, oddsOf(room, line)))} birr</span>
                   </div>

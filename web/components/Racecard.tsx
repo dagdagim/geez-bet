@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { age, BET_TYPE, decimal } from '@/lib/format';
 import { oddsFor } from '@/lib/payout';
 import type { Room } from '@/lib/room';
-import { runnersOf, SIZE, SPORTS, type BetType, type Selection } from '@/lib/sports';
+import { numberOf, runnersOf, SIZE, SPORTS, type BetType, type Selection } from '@/lib/sports';
 import { Trap } from './Trap';
 
 type Props = {
@@ -127,7 +127,7 @@ export function Racecard({ room, open, picked, onPick }: Props) {
         <tbody>
           {room.runners.map((runner) => (
             <tr key={runner.trap}>
-              <td><Trap n={runner.trap} sport={room.sport} /></td>
+              <td><Trap n={numberOf(runner)} sport={room.sport} /></td>
               <td>
                 <strong className="dog-name">{runner.name}</strong>
                 <span className="sub">

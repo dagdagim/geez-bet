@@ -61,7 +61,7 @@ export function TicketPaper({ ticket, copy, width }: { ticket: Ticket; copy: boo
             <strong>{BET_TYPE[bet.type]}{ORDER[bet.type]}</strong>
             {runnersOf(bet).map((n, i) => (
               <div key={n}>
-                {i > 0 && (bet.type === 'QUINELLA' ? 'and ' : 'then ')}{SPORTS[sportOf(bet.raceId)].number} {n}: {bet.names[i]}
+                {i > 0 && (bet.type === 'QUINELLA' ? 'and ' : 'then ')}{SPORTS[sportOf(bet.raceId)].number} {bet.numbers[i]}: {bet.names[i]}
               </div>
             ))}
             <div className="paper-row">

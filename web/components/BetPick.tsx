@@ -48,7 +48,7 @@ export function BetPick({ bet }: { bet: Bet }) {
     <span className="bet-pick">
       <span className="bet-type">{BET_TYPE[bet.type]}</span>
       {runnersOf(bet).map((n, i) => (
-        <span key={n} className="winner"><Trap n={n} sport={sportOf(bet.raceId)} small /> {bet.names[i]}</span>
+        <span key={n} className="winner"><Trap n={bet.numbers[i]} sport={sportOf(bet.raceId)} small /> {bet.names[i]}</span>
       ))}
     </span>
   );

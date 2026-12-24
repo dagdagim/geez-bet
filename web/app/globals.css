@@ -201,6 +201,15 @@ html:has(.stage) { overflow: hidden; }
 .livery-4 { background: linear-gradient(#17181c 0 62%, #d6a72c 62% 76%, #17181c 76%); color: #f2c94c; box-shadow: inset 0 0 0 1px #59616d; }
 .livery-5 { background: linear-gradient(#f07a13 0 62%, #17181c 62% 76%, #f07a13 76%); color: #141c2e; }
 .livery-6 { background: linear-gradient(#11804a 0 62%, #fff 62% 76%, #11804a 76%); color: #fff; }
+.livery-7 { background: linear-gradient(#f2c200 0 62%, #17181c 62% 76%, #f2c200 76%); color: #141c2e; }
+.livery-8 { background: linear-gradient(#5b2a9a 0 62%, #fff 62% 76%, #5b2a9a 76%); color: #fff; }
+.livery-9 { background: linear-gradient(#e0308a 0 62%, #17181c 62% 76%, #e0308a 76%); color: #fff; }
+.livery-10 { background: linear-gradient(#4fb4e8 0 62%, #fff 62% 76%, #4fb4e8 76%); color: #141c2e; }
+.livery-11 { background: linear-gradient(#7a1424 0 62%, #d6a72c 62% 76%, #7a1424 76%); color: #fff; }
+.livery-12 { background: linear-gradient(#0e8a8a 0 62%, #fff 62% 76%, #0e8a8a 76%); color: #fff; }
+.livery-13 { background: linear-gradient(#8ccc1a 0 62%, #17181c 62% 76%, #8ccc1a 76%); color: #141c2e; }
+.livery-14 { background: linear-gradient(#b8bcc2 0 62%, #c8161f 62% 76%, #b8bcc2 76%); color: #141c2e; }
+.livery-15 { background: linear-gradient(#13234d 0 62%, #c8161f 62% 76%, #13234d 76%); color: #fff; box-shadow: inset 0 0 0 1px #59616d; }
 /* Horses: the saddle cloth colours used at American tracks */
 .cloth-1 { background: #d3202b; color: #fff; }
 .cloth-2 { background: #fff; color: #141c2e; box-shadow: inset 0 0 0 1px #8b96ab; }
@@ -210,7 +219,7 @@ html:has(.stage) { overflow: hidden; }
 .cloth-6 { background: #1b1d22; color: #ffd42a; box-shadow: inset 0 0 0 1px #59616d; }
 .cloth-7 { background: #f07a13; color: #141c2e; }
 .cloth-8 { background: #f49ac0; color: #141c2e; }
-.trap-list { display: flex; gap: 4px; padding: 0; list-style: none; }
+.trap-list { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; list-style: none; }
 .trap-list li { display: flex; }
 
 /* Racecard */

@@ -12,18 +12,24 @@ from PIL import Image, ImageFilter
 from diffusers import StableDiffusionControlNetImg2ImgPipeline, ControlNetModel, AutoencoderKL, LCMScheduler
 
 KIND, MODELS, OUT = sys.argv[1], sys.argv[2].rstrip('/') + '/', sys.argv[3].rstrip('/') + '/'
-NUMBERS = [int(n) for n in sys.argv[4].split(',')] if len(sys.argv) > 4 else range(1, 7)
+NUMBERS = [int(n) for n in sys.argv[4].split(',')] if len(sys.argv) > 4 else range(1, 16)
 HERE = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/') + '/render/'
 os.makedirs(OUT, exist_ok=True)
 torch.set_num_threads(os.cpu_count() or 8)
 
 COLOURS = {1: 'red and white', 2: 'blue and orange', 3: 'white and navy blue', 4: 'black and gold', 5: 'orange and black',
-           6: 'green and white'}
+           6: 'green and white', 7: 'yellow and black', 8: 'purple and white', 9: 'pink and black', 10: 'sky blue and white',
+           11: 'maroon and gold', 12: 'teal and white', 13: 'lime green and black', 14: 'silver and red', 15: 'navy blue and red'}
 # The rider's leathers are dark with panels in the team's colours (white on the black bike), and his helmet is in the
 # second colour: vehicles.py paints him so, to stand out from his bike.
 SUIT = {1: 'black leather racing suit with red shoulders, white helmet', 2: 'black leather racing suit with blue shoulders, orange helmet',
         3: 'black leather racing suit with white shoulders, navy blue helmet', 4: 'white leather racing suit with black shoulders, gold helmet',
-        5: 'black leather racing suit with orange shoulders, black helmet', 6: 'black leather racing suit with green shoulders, white helmet'}
+        5: 'black leather racing suit with orange shoulders, black helmet', 6: 'black leather racing suit with green shoulders, white helmet',
+        7: 'black leather racing suit with yellow shoulders, black helmet', 8: 'black leather racing suit with purple shoulders, white helmet',
+        9: 'black leather racing suit with pink shoulders, black helmet', 10: 'black leather racing suit with sky blue shoulders, white helmet',
+        11: 'black leather racing suit with maroon shoulders, gold helmet', 12: 'black leather racing suit with teal shoulders, white helmet',
+        13: 'black leather racing suit with lime green shoulders, black helmet', 14: 'black leather racing suit with silver shoulders, red helmet',
+        15: 'white leather racing suit with navy blue shoulders, red helmet'}
 if KIND == 'car':
     # Free enough that paint, carbon and rubber read as a photograph and not a model; held enough that the wheels stay
     # where the race turns them and the outline stays the render's.

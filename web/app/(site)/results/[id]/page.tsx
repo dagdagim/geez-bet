@@ -8,7 +8,7 @@ import { getDb } from '@/lib/db';
 import { BET_TYPE, decimal, raceTime } from '@/lib/format';
 import { oddsFor } from '@/lib/payout';
 import { scheduleOf } from '@/lib/schedule';
-import { raceName, SIZE, sportOf, SPORTS } from '@/lib/sports';
+import { numberOf, raceName, SIZE, sportOf, SPORTS } from '@/lib/sports';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -40,7 +40,7 @@ export default async function ResultPage({ params }: Props) {
       {cancelled && <p className="notice bad">This race was made void and all stakes were returned.</p>}
       <Replay
         sport={sport} raceId={race.id} seconds={seconds} result={race.result}
-        runners={race.runners.map(({ trap, name }) => ({ trap, name }))}
+        runners={race.runners.map(({ trap, number, name }) => ({ trap, number, name }))}
       />
       <section className="panel">
         <h2>Finishing order</h2>
@@ -58,7 +58,7 @@ export default async function ResultPage({ params }: Props) {
                 return (
                   <tr key={trap}>
                     <td>{i + 1}</td>
-                    <td><span className="winner"><Trap n={trap} sport={sport} small /> {runner.name}</span></td>
+                    <td><span className="winner"><Trap n={numberOf(runner)} sport={sport} small /> {runner.name}</span></td>
                     <td className="num">{race.result.times[i].toFixed(2)}s</td>
                     {singles.map((type) => (
                       <td key={type} className="num">{decimal(oddsFor(race, { type, first: trap, second: null })!)}</td>

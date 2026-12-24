@@ -33,8 +33,8 @@ type Look = {
   stride: number;
   /** From the middle to the nose. */
   nose: number;
-  /** Metres from the camera to each number's path. 1 is on the rail. */
-  lane: (n: number) => number;
+  /** Metres from the camera to each number's path, in a race of `field`. 1 is on the rail. */
+  lane: (n: number, field: number) => number;
   pack: number;
   rail: number;
   /** Metres above the ground. */
@@ -95,7 +95,8 @@ const LOOKS: Record<Sport, Look> = {
     // From art/render/bike.json: 0.00303 m to the picture pixel.
     cell: { width: 900, height: 540, middle: 450, ground: 486.8, shadow: 0 },
     unit: 0.4997, stride: 1, nose: 172,
-    lane: (n) => 11 + (6 - n) * 1.6, pack: 15, rail: 22.5, camera: 2.2, near: [10, 16], clear: 0,
+    // Six bikes are 1.6 m apart; more close up, so fifteen still fit inside the wall.
+    lane: (n, field) => 11 + (field - n) * Math.min(1.6, 10.5 / (field - 1)), pack: 15, rail: 22.5, camera: 2.2, near: [10, 16], clear: 0,
     surface: 'asphalt', edge: 9.2, hare: false,
     wheels: [{ x: 217, y: 387.7, r: 104.3 }, { x: 689.7, y: 392.6, r: 99.3 }], mask: 'bike-mask',
     dust: { soft: 0.34, grain: '#262626', size: 1.2 }, early: 0.2, focus: [0.5, 0.5],
@@ -107,7 +108,8 @@ const LOOKS: Record<Sport, Look> = {
     // From art/render/car.json: 0.00407 m to the picture pixel.
     cell: { width: 1400, height: 460, middle: 712.3, ground: 401, shadow: 0 },
     unit: 0.6721, stride: 1, nose: 417,
-    lane: (n) => 12 + (6 - n) * 2.4, pack: 18, rail: 27.5, camera: 2.4, near: [11, 19], clear: 0,
+    // Six cars are 2.4 m apart; more close up, so fifteen still fit inside the wall.
+    lane: (n, field) => 12 + (field - n) * Math.min(2.4, 14 / (field - 1)), pack: 18, rail: 27.5, camera: 2.4, near: [11, 19], clear: 0,
     surface: 'asphalt', edge: 9.8, hare: false,
     wheels: [{ x: 356.5, y: 347.4, r: 91.3 }, { x: 1051.4, y: 347.4, r: 91.3 }], mask: 'car-mask',
     dust: { soft: 0.4, grain: '#262626', size: 2 }, early: 0.2, focus: [0.5, 0.5],
@@ -185,11 +187,11 @@ function getGround(asphalt = false) {
   return ground;
 }
 
-/** Gets every picture ready ahead of the race, so that it starts without a wait. */
-export function preloadPictures(sport: Sport, field: number) {
+/** Gets every picture ready ahead of the race, so that it starts without a wait. `numbers`: those the runners wear. */
+export function preloadPictures(sport: Sport, numbers: number[]) {
   const look = LOOKS[sport];
-  // Those of the other sport would only take up memory.
-  const names = [...sceneryOf(look), ...numbersTo(field).map((n) => look.sheet + n)];
+  // Those of the other sport, or of bikes not in this race, would only take up memory.
+  const names = [...sceneryOf(look), ...numbers.map((n) => look.sheet + n)];
   for (const name of pictures.keys()) {
     if (names.includes(name)) continue;
     pictures.get(name)!.close();
@@ -208,6 +210,8 @@ export function createRaceView(
   options: {
     sport: Sport;
     traps: number[];
+    /** The number each of `traps` wears, which picks its picture: a bike's own, when races draw from a pool of bikes. */
+    numbers: number[];
     seconds: number;
     /** Seconds since the traps opened. Negative before that. */
     clock: () => number;
@@ -220,16 +224,17 @@ export function createRaceView(
 ): RaceView {
   const { sport } = options;
   const look = LOOKS[sport];
-  const { lane } = look;
   const { speed: SPEED, length } = PACE[sport];
   const PACK = look.pack;
   const RAIL = look.rail;
   const { scenery } = look;
-  const wanted = [...sceneryOf(look), ...options.traps.map((n) => look.sheet + n)];
+  const pictureOf = new Map(options.traps.map((trap, i) => [trap, look.sheet + options.numbers[i]]));
+  const wanted = [...sceneryOf(look), ...pictureOf.values()];
   const bigger = length / PACE.dogs.length; // than a dog, for which the camera work was made
   const screen = canvas.getContext('2d')!;
   let ctx = screen;
   const traps = [...options.traps].sort((a, b) => a - b);
+  const lane = (n: number) => look.lane(n, traps.length);
   let race: RacePlan | null = null;
   let frame = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -530,7 +535,7 @@ export function createRaceView(
     const { cell, columns, unit } = look;
     const u = unit * k;
     const shadow = look.shadow ? pictures.get(look.shadow) : undefined;
-    const img = pictures.get(look.sheet + trap);
+    const img = pictures.get(pictureOf.get(trap)!);
     if (shadow) {
       // One soft shadow straight below and a longer one away from the lights.
       for (const [alpha, dx, stretch] of [[0.7, 0, 1], [0.28, -34 * bigger, 1.9]]) {
@@ -556,7 +561,7 @@ export function createRaceView(
    * a second. A wheel turning faster than the eye can follow is drawn from its blurred copy.
    */
   function drawVehicle(trap: number, x: number, y: number, k: number, d: number, speed: number, t: number) {
-    const img = pictures.get(look.sheet + trap);
+    const img = pictures.get(pictureOf.get(trap)!);
     if (!img) return;
     const { cell, unit } = look;
     const u = unit * k;

@@ -5,7 +5,7 @@ import { getDb } from '@/lib/db';
 import { BET_TYPE, decimal, raceTime } from '@/lib/format';
 import { oddsFor } from '@/lib/payout';
 import { lastFinished, schedulesOf } from '@/lib/schedule';
-import { raceName, SIZE, SPORTS, type BetType, type Selection, type Sport } from '@/lib/sports';
+import { numberOf, raceName, SIZE, SPORTS, type BetType, type Selection, type Sport } from '@/lib/sports';
 import { ResultTabs } from './ResultTabs';
 import { Trap, TrapList } from './Trap';
 
@@ -49,9 +49,9 @@ export async function RaceResults({ sport }: { sport: Sport }) {
                     <span className="sub">{raceTime(schedule(race.id).startsAt)}{voids.has(race.id) && ' (void)'}</span>
                   </td>
                   <td>
-                    <span className="winner"><Trap n={order[0]} sport={sport} small /> {race.runners[order[0] - 1].name}</span>
+                    <span className="winner"><Trap n={numberOf(race.runners[order[0] - 1])} sport={sport} small /> {race.runners[order[0] - 1].name}</span>
                   </td>
-                  <td><TrapList order={order} sport={sport} label="Finishing order" /></td>
+                  <td><TrapList order={order.map((trap) => numberOf(race.runners[trap - 1]))} sport={sport} label="Finishing order" /></td>
                   {paid.map((type) => (
                     <td key={type} className="num">{decimal(oddsFor(race, winningBet(type, order))!)}</td>
                   ))}

@@ -16,7 +16,9 @@ Spin at `/spin` and Bingo at `/bingo`. Small cards at the bottom of each game le
 others.
 
 The bets on a race are the usual ones at a real track. Six dogs run in a dog race, and six horses in a horse race (races before the change had eight).
-Six riders race superbikes in a motorbike race, and six drivers race GT cars in a car race, from a standing start under five red lights.
+Six riders race superbikes in a motorbike race, on six of the fifteen bikes, drawn again for each race, so the line-up
+changes every time; each bike keeps its own number, which the race card, tickets and results show (races before the
+change had bikes 1 to 6). Six drivers race GT cars in a car race. Both start from a standing start under five red lights.
 
 | Bet | Runners | Wins when | Dogs | Horses, motorbikes, cars |
 | --- | --- | --- | --- | --- |

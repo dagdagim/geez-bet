@@ -4,13 +4,13 @@ python bike_cut.py <BiRefNet lite .onnx> <out folder> [numbers, such as 1,2]
 The photo pass is free enough that its outline is no longer quite the render's, so the outline comes from the BiRefNet
 lite background-removal model instead (as horse_cut.py uses it). Inside each wheel, as render/bike.json places them, the
 picture is made solid, so the gaps between the spokes turn with the wheel instead of letting the track through in
-patches. Under the bike goes the render's own soft shadow. Also writes bikes.jpg: all six on the track, to look at."""
+patches. Under the bike goes the render's own soft shadow. Also writes bikes.jpg: all of them on the track, to look at."""
 import sys, os, json, numpy as np, onnxruntime as ort
 from PIL import Image, ImageFilter
 from scipy import ndimage
 
 MODEL, OUT = sys.argv[1], sys.argv[2].rstrip('/') + '/'
-NUMBERS = [int(n) for n in sys.argv[3].split(',')] if len(sys.argv) > 3 else range(1, 7)
+NUMBERS = [int(n) for n in sys.argv[3].split(',')] if len(sys.argv) > 3 else range(1, 16)
 HERE = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/') + '/'
 os.makedirs(OUT, exist_ok=True)
 meta = json.load(open(HERE + 'render/bike.json'))
@@ -32,7 +32,7 @@ for w in meta['wheels']:                                                   # sol
     wheels = np.maximum(wheels, np.clip(w['r'] * .97 - d, 0, 1))
 
 track = Image.open(HERE + '../public/race/asphalt.webp').convert('RGB').resize((W, H))
-sheet = Image.new('RGB', (W * 2, H * 3), (128, 128, 128))
+sheet = Image.new('RGB', (W // 2 * 3, H // 2 * ((max(NUMBERS) + 2) // 3)), (128, 128, 128))
 for n in NUMBERS:
     photo = Image.open(f'{HERE}render/bike-{n}-sd.png').convert('RGB').resize((W, H), Image.LANCZOS)
     body = matte(photo)
@@ -52,6 +52,6 @@ for n in NUMBERS:
     out = Image.fromarray(np.dstack([rgb.clip(0, 255), (alpha * 255).clip(0, 255)]).astype(np.uint8))
     out.save(f'{OUT}bike-{n}.webp', quality=88, alpha_quality=90, method=6)
     on = track.copy(); on.paste(out, (0, 0), out)
-    sheet.paste(on, (((n - 1) % 2) * W, ((n - 1) // 2) * H))
+    sheet.paste(on.resize((W // 2, H // 2), Image.LANCZOS), (((n - 1) % 3) * (W // 2), ((n - 1) // 3) * (H // 2)))
     print('bike', n, os.path.getsize(f'{OUT}bike-{n}.webp') // 1024, 'KB', flush=True)
 sheet.save(OUT + 'bikes.jpg', quality=85)

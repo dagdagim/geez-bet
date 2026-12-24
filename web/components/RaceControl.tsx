@@ -4,7 +4,7 @@ import { raceBook } from '@/lib/admin';
 import { getDb } from '@/lib/db';
 import { BET_TYPE, credits, decimal } from '@/lib/format';
 import { nextRules } from '@/lib/schedule';
-import { SPORTS, type Sport } from '@/lib/sports';
+import { numberOf, SPORTS, type Sport } from '@/lib/sports';
 import { ActionForm } from './ActionForm';
 import { Trap } from './Trap';
 
@@ -50,7 +50,7 @@ export async function RaceControl({ sport }: { sport: Sport }) {
               <tbody>
                 {book.runners.map((r) => (
                   <tr key={r.trap}>
-                    <td><Trap n={r.trap} sport={sport} small /></td>
+                    <td><Trap n={numberOf(r)} sport={sport} small /></td>
                     <td>{r.name}</td>
                     {r.bets.map(({ type, odds, staked, pays }) => (
                       <Fragment key={type}>

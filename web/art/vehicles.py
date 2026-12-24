@@ -9,7 +9,7 @@ from bpy_extras.object_utils import world_to_camera_view
 HERE = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/')
 OUT = HERE + '/render/'; os.makedirs(OUT, exist_ok=True)
 KIND = sys.argv[1]; DRAFT = 'draft' in sys.argv; MASK = 'mask' in sys.argv; RIDER = 'rider' in sys.argv
-NUMBERS = next((list(map(int, a.split(','))) for a in sys.argv[2:] if a[0].isdigit()), [1, 2, 3, 4, 5, 6])
+NUMBERS = next((list(map(int, a.split(','))) for a in sys.argv[2:] if a[0].isdigit()), list(range(1, 16)))
 
 # number: main colour, second colour, and the colour of the number on its white disc
 LIVERY = {
@@ -19,6 +19,15 @@ LIVERY = {
     4: ((.012, .012, .014), (.75, .6, .08), (.0, .0, .0)),
     5: ((.9, .24, .0), (.02, .02, .025), (.0, .0, .0)),
     6: ((.02, .30, .09), (.95, .95, .95), (.0, .0, .0)),
+    7: ((.89, .54, .0), (.02, .02, .025), (.0, .0, .0)),          # yellow and black
+    8: ((.105, .023, .33), (.95, .95, .95), (.0, .0, .0)),        # purple and white
+    9: ((.75, .03, .25), (.02, .02, .025), (.0, .0, .0)),         # pink and black
+    10: ((.08, .46, .8), (.95, .95, .95), (.0, .0, .0)),          # sky blue and white
+    11: ((.195, .007, .018), (.75, .6, .08), (.0, .0, .0)),       # maroon and gold
+    12: ((.004, .255, .255), (.95, .95, .95), (.0, .0, .0)),      # teal and white
+    13: ((.26, .6, .01), (.02, .02, .025), (.0, .0, .0)),         # lime and black
+    14: ((.48, .5, .54), (.62, .015, .02), (.0, .0, .0)),         # silver and red
+    15: ((.007, .017, .073), (.62, .015, .02), (.0, .0, .0)),     # navy and red
 }
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -373,7 +382,7 @@ def build_bike(n):
     # The rider, tucked in behind the screen. Dark leathers (white for the black bike) with panels in the team's colours, so
     # he stands out from his bike: shoulders and back in the main colour, a stripe down the side and forearms in the second,
     # and a helmet in the second colour too. A hump behind the helmet, a slider on the knee, black gloves and boots. Limbs are a grown man's.
-    base = (.85, .85, .84) if n == 4 else (.026, .026, .03)
+    base = (.85, .85, .84) if sum(main) < .1 else (.026, .026, .03)    # white leathers on a black or navy bike
     SUIT = leather('suit', base, [
         (main, [(1.15, 1.4, .14, 1.03, 1.3), (.9, 1.26, 0, 1.12, 1.3)]),
         (second, [(1.46, 1.66, .19, .8, 1.1), (.84, 1.24, .15, 1.0, 1.04)])])

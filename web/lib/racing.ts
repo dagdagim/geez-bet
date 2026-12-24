@@ -4,7 +4,7 @@ import { DOG_NAMES } from './dogs.ts';
 import { HORSE_NAMES } from './horses.ts';
 import { DRIVER_NAMES } from './drivers.ts';
 import { RIDER_NAMES } from './riders.ts';
-import { firstThrees, SPORTS, sportOf, type Condition, type Sport } from './sports.ts';
+import { firstThrees, numbersTo, SPORTS, sportOf, type Condition, type Sport } from './sports.ts';
 
 // ------------------------------------------------------------------ rules
 
@@ -20,6 +20,8 @@ export type Rules = {
   animals: Animal[];
   /** How many of them run in each race. */
   field: number;
+  /** Motorbikes from the change on: each race draws `field` of this many bikes, a different six each time. */
+  pool?: number;
 };
 export type Margins = { win: number; place: number; show: number; quinella: number; exacta: number; trifecta: number };
 export type Animal = Attributes & { name: string; active: boolean };
@@ -65,7 +67,7 @@ export const DEFAULT_RULES: Record<Sport, Rules> = {
   motorbikes: {
     betting: 80_000, results: 12_500, margins: { ...MARGINS, win: 12, place: 8, show: 8 },
     animals: RIDER_NAMES.map((name) => newAnimal('motorbikes', name)),
-    field: SPORTS.motorbikes.field,
+    field: SPORTS.motorbikes.field, pool: SPORTS.motorbikes.pool,
   },
   cars: {
     betting: 80_000, results: 12_500, margins: { ...MARGINS, win: 12, place: 8, show: 8 },
@@ -101,6 +103,8 @@ export function scheduleFrom(sport: Sport, opensAt: number, timing: Timing): Sch
 export type Runner = {
   /** The trap of a dog, or the number of a horse. */
   trap: number;
+  /** Races drawn from a pool of bikes: the number of the bike this one rides. See numberOf. */
+  number?: number;
   name: string;
   form: number[];
   chance: number;
@@ -250,8 +254,17 @@ export function createRace(raceId: number, secret: string, rules: Rules = DEFAUL
     const { weight, born } = dogBody(name);
     return { weight: weight + Math.round((scales() - 0.5) * 8), born }; // up to 0.4 kg either way on the day
   };
+  // A race from a pool of bikes draws its six with its own numbers, so the rest of the card is the same as without.
+  // They line up in the order of their numbers.
+  let bikes: number[] | null = null;
+  if (rules.pool) {
+    const draw = randomFrom(createHmac('sha256', secret).update(`bikes:${raceId}`).digest('hex'));
+    const pool = numbersTo(rules.pool);
+    bikes = Array.from({ length: field }, () => pool.splice(Math.floor(draw() * pool.length), 1)[0]).sort((a, b) => a - b);
+  }
   const runners = entries.map((e, i) => ({
     trap: e.trap,
+    ...(bikes && { number: bikes[i] }),
     name: e.animal.name,
     form: e.form,
     chance: win[i],

@@ -11,7 +11,7 @@ import { createRace, quinellaPrices, type Race } from './racing.ts';
 import { lastFinished, raceIdAt, rulesOf, scheduleOf } from './schedule.ts';
 import { getSpinRules, getSpins, type Spin } from './spin.ts';
 import { FIRST_SPIN, isSpin, isSpot, lastSpun, numbersOf, spinIdAt, spinOdds, spinSchedule, spotOf, type Spot } from './spin-rules.ts';
-import { ALL_SPORTS, idsOf, runnersOf, sportOf, SPORTS, type BetType, type Selection } from './sports.ts';
+import { ALL_SPORTS, idsOf, numberOf, runnersOf, sportOf, SPORTS, type BetType, type Selection } from './sports.ts';
 
 type AnyBet = {
   id: number;
@@ -22,8 +22,8 @@ type AnyBet = {
   paid: number;
   placedAt: number;
 };
-/** `names` are those of the runners, in the order they were picked. */
-export type RaceBet = AnyBet & Selection & { raceId: number; names: string[] };
+/** `names` are those of the runners, in the order they were picked, and `numbers` the numbers they wear (see numberOf). */
+export type RaceBet = AnyBet & Selection & { raceId: number; names: string[]; numbers: number[] };
 export type KenoBet = AnyBet & {
   type: 'KENO';
   drawId: number;
@@ -375,6 +375,7 @@ export async function readBets(db: Queries, rows: Record<string, unknown>[]): Pr
     const id = Number(row.race_id);
     const race = races.get(id)!;
     const selection = selectionOf(row);
-    return { ...common, ...selection, raceId: id, names: runnersOf(selection).map((n) => race.runners[n - 1].name) };
+    const runners = runnersOf(selection).map((n) => race.runners[n - 1]);
+    return { ...common, ...selection, raceId: id, names: runners.map((r) => r.name), numbers: runners.map(numberOf) };
   });
 }

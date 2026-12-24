@@ -310,6 +310,11 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
   ALTER TABLE game_access DROP CONSTRAINT game_access_game_check,
     ADD CONSTRAINT game_access_game_check CHECK (game IN ('horses', 'keno', 'spin', 'bingo', 'motorbikes', 'cars'));
   `,
+  // Each motorbike race draws its six bikes from fifteen, from the race after the one now running. Races already run
+  // keep bikes 1 to 6. A new database has no rules yet, and starts with the pool.
+  async (db, now) => {
+    if (await db.get('SELECT 1 FROM programmes LIMIT 1')) await changeRules(db, 'motorbikes', now, { pool: SPORTS.motorbikes.pool });
+  },
 ];
 
 const queries = ({ query }: Connection): Queries => ({

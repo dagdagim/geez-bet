@@ -37,7 +37,7 @@ export type Room = Schedule & {
   betting: boolean;
   stakes: { min: number; max: number };
   /** The race before this one. */
-  last: { id: number; void: boolean; winner: { trap: number; name: string }; bets: RaceBet[] };
+  last: { id: number; void: boolean; winner: { trap: number; number?: number; name: string }; bets: RaceBet[] };
   user: { balance: number } | null;
   bets: RaceBet[];
 };
@@ -77,7 +77,7 @@ export async function buildRoom(
     last: {
       id: before.id,
       void: voids.has(before.id),
-      winner: { trap: winner.trap, name: winner.name },
+      winner: { trap: winner.trap, number: winner.number, name: winner.name },
       bets: user ? await raceBets(db, user.id, before.id) : [],
     },
     user: user && { balance: user.balance },

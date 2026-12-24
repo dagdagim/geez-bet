@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { credits } from '@/lib/format';
 import type { Room } from '@/lib/room';
-import { SPORTS, type Selection } from '@/lib/sports';
+import { numberOf, SPORTS, type Selection } from '@/lib/sports';
 import type { Rights } from '@/lib/games';
 import type { Ticket } from '@/lib/tickets';
 import { FullscreenButton } from './FullscreenButton';
@@ -80,7 +80,7 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
           {last.void ? (
             'was void, and stakes were returned.'
           ) : (
-            <span className="winner"><Trap n={last.winner.trap} sport={room.sport} small /> <strong>{last.winner.name}</strong> won</span>
+            <span className="winner"><Trap n={numberOf(last.winner)} sport={room.sport} small /> <strong>{last.winner.name}</strong> won</span>
           )}
           {!last.void && last.bets.length > 0 && (
             <strong className={won > 0 ? 'status status-won' : 'status'}>

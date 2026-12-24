@@ -7,12 +7,12 @@ import { CLIPS, createRaceSound, preloadSound, type RaceSound } from '@/lib/race
 import { createRaceView, preloadPictures, type RaceView } from '@/lib/race-view';
 import type { RaceResult } from '@/lib/racing';
 import { soundChoice } from '@/lib/sound';
-import type { Sport } from '@/lib/sports';
+import { numberOf, type Sport } from '@/lib/sports';
 import { Icon } from './Icon';
 import { SoundButton } from './SoundButton';
 import { Board, TrapList } from './Trap';
 
-type Runners = { trap: number; name: string }[];
+type Runners = { trap: number; number?: number; name: string }[];
 type Props = {
   sport: Sport;
   raceId: number;
@@ -48,7 +48,7 @@ const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').m
 
 /** Fetches the pictures and recordings for a race that is about to be shown. */
 export function prepareRace(sport: Sport, runners: Runners) {
-  preloadPictures(sport, runners.length);
+  preloadPictures(sport, runners.map(numberOf));
   if (soundChoice.read() && !lessMotion()) preloadSound(sport, runners.map((r) => voiceOf(sport, r, CLIPS[sport])));
 }
 
@@ -66,6 +66,7 @@ export function RaceTrack({
   const [audible, setAudible] = useState(false);
   const wanted = useSyncExternalStore(soundChoice.subscribe, soundChoice.read, () => true);
   const lines = useRef<ReturnType<typeof callRace>>([]);
+  const shown = (trap: number) => numberOf(runners[trap - 1]);
 
   useEffect(() => {
     const now = () => time.current();
@@ -73,6 +74,7 @@ export function RaceTrack({
     view.current = createRaceView(canvas.current!, {
       sport,
       traps: runners.map((r) => r.trap),
+      numbers: runners.map(numberOf),
       seconds,
       clock: now,
       still,
@@ -126,9 +128,9 @@ export function RaceTrack({
         {order.length > 0 && (
           <div className="track-order">
             {full ? (
-              <Board order={order} sport={sport} names={new Map(runners.map((r) => [r.trap, r.name]))} />
+              <Board order={order.map(shown)} sport={sport} names={new Map(runners.map((r) => [numberOf(r), r.name]))} />
             ) : (
-              <TrapList order={order} sport={sport} label="Running order, leader first" />
+              <TrapList order={order.map(shown)} sport={sport} label="Running order, leader first" />
             )}
           </div>
         )}

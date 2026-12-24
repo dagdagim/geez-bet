@@ -6,13 +6,14 @@ import { getRace, listBets, settleBets } from '../lib/betting.ts';
 import { ticketsToday } from '../lib/cashier.ts';
 import { DRIVER_NAMES } from '../lib/drivers.ts';
 import { askFor, rightsOf } from '../lib/game-access.ts';
+import { openDatabase } from '../lib/db.ts';
 import { createRace, DEFAULT_RULES } from '../lib/racing.ts';
 import { RIDER_NAMES } from '../lib/riders.ts';
 import { buildRoom } from '../lib/room.ts';
-import { raceIdAt, scheduleOf } from '../lib/schedule.ts';
-import { idsOf, raceName, SPORTS, sportOf } from '../lib/sports.ts';
+import { nextRules, raceIdAt, scheduleOf } from '../lib/schedule.ts';
+import { idsOf, numberOf, numbersTo, raceName, runnersOf, SPORTS, sportOf } from '../lib/sports.ts';
 import { sellTicket } from '../lib/tickets.ts';
-import { START_BALANCE, testDatabase } from './helpers.ts';
+import { liteSource, START_BALANCE, testDatabase } from './helpers.ts';
 
 const MOTOR = ['motorbikes', 'cars'] as const;
 
@@ -73,6 +74,11 @@ for (const sport of MOTOR) {
     assert.equal((await buildRoom(db, sport, null, times.startsAt - 1))!.result, null);
     await settleBets(db, times.settlesAt);
     const bets = await listBets(db, shop);
+    // Tickets show the numbers the bikes or cars wear.
+    for (const bet of bets) {
+      assert.ok('numbers' in bet);
+      assert.deepEqual(bet.numbers, runnersOf(bet).map((n) => numberOf(race.runners[n - 1])));
+    }
     assert.deepEqual(bets.map((bet) => bet.status).sort(), ['LOST', 'WON', 'WON']);
     assert.equal(await balance(), START_BALANCE - 2500 + bets.reduce((sum, bet) => sum + (bet.paid ?? 0), 0));
 
@@ -82,3 +88,44 @@ for (const sport of MOTOR) {
     assert.notEqual(await raceIdAt(db, 'dogs', times.endsAt + 1), null);
   });
 }
+
+test('each motorbike race draws six of the fifteen bikes, a different six each time, and they all take turns', () => {
+  const seen = new Set<number>(), lineups = new Set<string>();
+  for (let i = 0; i < 400; i++) {
+    const id = SPORTS.motorbikes.firstId + i;
+    const race = createRace(id, 'pool-secret', DEFAULT_RULES.motorbikes);
+    const numbers = race.runners.map(numberOf);
+    assert.equal(new Set(numbers).size, 6);
+    assert.ok(numbers.every((n) => Number.isInteger(n) && n >= 1 && n <= 15));
+    assert.deepEqual(numbers, [...numbers].sort((a, b) => a - b), 'they line up in the order of their numbers');
+    numbers.forEach((n) => seen.add(n));
+    lineups.add(numbers.join());
+    // The bikes are drawn apart from everything else, so a race is the same as it would be without the pool.
+    const without = createRace(id, 'pool-secret', { ...DEFAULT_RULES.motorbikes, pool: undefined });
+    assert.deepEqual(race.runners.map(({ number, ...rest }) => rest), without.runners);
+    assert.deepEqual(race.result, without.result);
+    assert.deepEqual(without.runners.map(numberOf), numbersTo(6));
+  }
+  assert.deepEqual([...seen].sort((a, b) => a - b), numbersTo(15));
+  assert.ok(lineups.size > 300, `${lineups.size} different line-ups`);
+  assert.ok(createRace(SPORTS.cars.firstId, 'pool-secret', DEFAULT_RULES.cars).runners.every((r) => r.number === undefined));
+});
+
+test('a site that raced bikes 1 to 6 draws from fifteen from the next race on', async () => {
+  const source = await liteSource();
+  const db = await openDatabase(source);
+  // As the site was before: no pool in the rules.
+  await db.run(`UPDATE programmes SET card = (card::jsonb - 'pool')::text WHERE first_id = $1`, SPORTS.motorbikes.firstId);
+  await db.run('DELETE FROM steps WHERE id = (SELECT max(id) FROM steps)');
+  const id = (await raceIdAt(db, 'motorbikes', Date.now()))!;
+  assert.deepEqual((await getRace(db, id)).runners.map(numberOf), numbersTo(6));
+
+  const upgraded = await openDatabase(source);
+  assert.deepEqual((await getRace(upgraded, id)).runners.map(numberOf), numbersTo(6));
+  const next = (await getRace(upgraded, id + 1)).runners;
+  assert.equal(next.length, 6);
+  assert.ok(next.every((r) => r.number! >= 1 && r.number! <= 15));
+  assert.equal((await nextRules(upgraded, 'motorbikes')).rules.pool, 15);
+  assert.equal((await nextRules(upgraded, 'cars')).rules.pool, undefined);
+  await upgraded.close();
+});
