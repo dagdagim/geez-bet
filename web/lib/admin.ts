@@ -44,9 +44,24 @@ const readMoney = (row: Record<string, unknown>): Money => ({
   bets: Number(row.bets), staked: Number(row.staked), paid: Number(row.paid),
 });
 
+/**
+ * The admin's profit: the birr places have paid in for credits, counted once the payment is accepted. Phone top-ups
+ * count too. The birr that arrived is the credits given at the payment's rate, which the admin may have corrected.
+ */
+const PROFIT = "count(*) AS payments, coalesce(sum(credited / rate), 0) AS birr FROM deposits WHERE status = 'ACCEPTED'";
+const readProfit = (row: Record<string, unknown>) => ({ payments: Number(row.payments), birr: Number(row.birr) });
+
+/** Midnight at the start of this month, local time. */
+function startOfMonth(now: number) {
+  const today = startOfDay(now);
+  const date = new Date(now + zoneOffset(now)).getUTCDate();
+  return startOfDay(today + 43_200_000 - (date - 1) * 86_400_000);
+}
+
 export async function overview(db: Db, now: number) {
   await settleBets(db, now);
   const today = startOfDay(now);
+  const fortnight = startOfDay(now - 13 * 86_400_000);
   const users = (await db.get(
     `SELECT count(*) AS total, count(*) FILTER (WHERE created_at >= $1) AS fresh, coalesce(sum(balance), 0) AS held
      FROM users`,
@@ -55,9 +70,18 @@ export async function overview(db: Db, now: number) {
   const open = (await db.get("SELECT count(*) AS bets, coalesce(sum(stake), 0) AS staked FROM bets WHERE status = 'OPEN'"))!;
   const days = await db.all(
     `SELECT to_char(to_timestamp((placed_at + $1) / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, ${MONEY} FROM bets
-     WHERE status IN ('WON', 'LOST') AND placed_at >= $2 GROUP BY 1 ORDER BY 1 DESC`,
-    zoneOffset(now), startOfDay(now - 13 * 86_400_000),
+     WHERE status IN ('WON', 'LOST') AND placed_at >= $2 GROUP BY 1`,
+    zoneOffset(now), fortnight,
   );
+  const paidIn = await db.all(
+    `SELECT to_char(to_timestamp((decided_at + $1) / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, ${PROFIT}
+     AND decided_at >= $2 GROUP BY 1`,
+    zoneOffset(now), fortnight,
+  );
+  const byDay = new Map<string, Money & { profit: number }>();
+  const dayOf = (day: string) => byDay.get(day) ?? byDay.set(day, { bets: 0, staked: 0, paid: 0, profit: 0 }).get(day)!;
+  for (const row of days) Object.assign(dayOf(String(row.day)), readMoney(row));
+  for (const row of paidIn) dayOf(String(row.day)).profit = readProfit(row).birr;
   return {
     users: Number(users.total),
     newToday: Number(users.fresh),
@@ -67,7 +91,22 @@ export async function overview(db: Db, now: number) {
     today: readMoney(
       (await db.get(`SELECT ${MONEY} FROM bets WHERE status IN ('WON', 'LOST') AND placed_at >= $1`, today))!,
     ),
-    days: days.map((row) => ({ ...readMoney(row), day: String(row.day) })),
+    profit: {
+      today: readProfit((await db.get(`SELECT ${PROFIT} AND decided_at >= $1`, today))!),
+      month: readProfit((await db.get(`SELECT ${PROFIT} AND decided_at >= $1`, startOfMonth(now)))!),
+      all: readProfit((await db.get(`SELECT ${PROFIT}`))!),
+    },
+    /** Every account that has bought credits, with what it paid and the credits it holds now. */
+    buyers: (await db.all(
+      `SELECT users.id, name, balance, count(*) AS payments, sum(credited / rate) AS birr, sum(credited) AS bought,
+         max(decided_at) AS last
+       FROM users JOIN deposits ON user_id = users.id AND status = 'ACCEPTED'
+       GROUP BY users.id, name, balance ORDER BY balance DESC, lower(name)`,
+    )).map((row) => ({
+      id: Number(row.id), name: String(row.name), balance: Number(row.balance), payments: Number(row.payments),
+      birr: Number(row.birr), bought: Number(row.bought), last: Number(row.last),
+    })),
+    days: [...byDay].sort(([a], [b]) => b.localeCompare(a)).map(([day, money]) => ({ ...money, day })),
   };
 }
 

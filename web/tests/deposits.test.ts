@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { createUser, getUser } from '../lib/accounts.ts';
 import { creditLog } from '../lib/cashier.ts';
 import {
-  acceptDeposit, addPayAccount, addPhonePayment, AdminError, editPayAccount, idOfName, playerNames, readLog, refuseDeposit,
-  removePayAccount, setHouse,
+  acceptDeposit, addPayAccount, addPhonePayment, AdminError, editPayAccount, idOfName, overview, playerNames, readLog,
+  refuseDeposit, removePayAccount, setHouse,
 } from '../lib/admin.ts';
 import {
   countWaiting, DepositError, imageType, listDeposits, MAX_SCREENSHOT, readReference, readScreenshot, sendDeposit,
@@ -197,6 +197,31 @@ test('a player who phones gets credits from the admin at once, with no transacti
   assert.deepEqual(await playerNames(db), ['Corner_Shop', 'Other_Shop']);
   // Without an admin, a payment still needs its proof.
   await assert.rejects(() => db.run("INSERT INTO deposits (user_id, method, amount, sent_at) VALUES ($1, 'CBE', 100, 1)", id), /deposits_proof/);
+});
+
+test('the admin’s profit is the birr of accepted payments, and the overview lists who bought credits', async () => {
+  const { db, id, other, admin, send, telebirr } = await setup();
+  const DAY = 86_400_000;
+  // Sent as 500 birr, but 450 arrived: the profit is what arrived.
+  await acceptDeposit(db, admin, NOW, await send(), 45_000, 'CJK5ABC123');
+  // A phone top-up yesterday, with the promotion: 300 birr for 1,500 credits.
+  await addPhonePayment(db, admin, NOW - DAY, other, { amount: 30_000, account: telebirr, promotion: true, note: '' });
+  // Last month: 200 birr.
+  await acceptDeposit(db, admin, NOW - 40 * DAY, await send({ reference: 'CJK5ABC124', amount: 20_000 }), 20_000, 'CJK5ABC124');
+  // Refused and waiting payments are not profit.
+  await refuseDeposit(db, admin, NOW, await send({ reference: 'CJK5ABC125' }), 'Nothing arrived');
+  await send({ reference: 'CJK5ABC126' }, other);
+
+  const { profit, buyers, days } = await overview(db, NOW + 1000);
+  assert.deepEqual(profit, {
+    today: { payments: 1, birr: 45_000 }, month: { payments: 2, birr: 75_000 }, all: { payments: 3, birr: 95_000 },
+  });
+  assert.deepEqual(buyers.map(({ id, name, balance, payments, birr, bought }) => ({ id, name, balance, payments, birr, bought })), [
+    { id: other, name: 'Other_Shop', balance: 150_000, payments: 1, birr: 30_000, bought: 150_000 },
+    { id, name: 'Corner_Shop', balance: 130_000, payments: 2, birr: 65_000, bought: 130_000 },
+  ]);
+  assert.deepEqual(days.map((day) => day.profit), [45_000, 30_000]);
+  assert.ok(days.every((day) => day.bets === 0));
 });
 
 test('bad reports are refused and nothing is kept', async () => {
