@@ -16,9 +16,17 @@ export const STAKE = 'data-stake';
  * goes to the stake (see `onEnter`). Keys typed in a text box are left to the box, and so is any key while a dialog
  * is open. A barcode scanner types too: when it finishes a ticket number, what it typed here is forgotten.
  */
-export function useShortcuts({ on, keys, onEnter, digits = 2 }: {
+export function useShortcuts({ on, keys, onEnter, digits = 2, first, onScan }: {
   on: boolean;
   keys: Keys;
+  /**
+   * For a game whose keys don't fit the number-then-key pattern: it gets every key first (a letter in lower case,
+   * or Enter, Escape, Backspace, a digit or +), and returns false for one it leaves to the rest of this hook.
+   * Otherwise it returns an error to show, or nothing.
+   */
+  first?: (key: string) => string | void | false;
+  /** A barcode scanner has just typed a ticket number, which should be forgotten. */
+  onScan?: () => void;
   /** Enter while picking. Returns an error to show, or nothing. */
   onEnter: () => string | void;
   /** The longest number to keep. Older digits drop off the front. */
@@ -26,10 +34,9 @@ export function useShortcuts({ on, keys, onEnter, digits = 2 }: {
 }) {
   const [typed, setTyped] = useState('');
   const [error, setError] = useState('');
-  const latest = useRef({ keys, onEnter, typed: '' });
+  const latest = useRef({ keys, onEnter, first, onScan, typed: '' });
   useLayoutEffect(() => {
-    latest.current.keys = keys;
-    latest.current.onEnter = onEnter;
+    Object.assign(latest.current, { keys, onEnter, first, onScan });
   });
 
   useEffect(() => {
@@ -47,7 +54,12 @@ export function useShortcuts({ on, keys, onEnter, digits = 2 }: {
       const digit = /^\d$/.test(event.key);
       burst = digit ? (quick ? burst + 1 : 1) : burst;
       if (event.defaultPrevented) {
-        if (event.key === 'Enter' && quick && burst >= 12) type(before); // the scanner read a ticket
+        if (event.key === 'Enter' && quick && burst >= 12) {
+          // The scanner read a ticket.
+          type(before);
+          setError('');
+          latest.current.onScan?.();
+        }
         return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return;
@@ -55,6 +67,16 @@ export function useShortcuts({ on, keys, onEnter, digits = 2 }: {
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const now = latest.current.typed;
 
+      if (latest.current.first && !(event.key === 'Enter' && target?.closest('button, a, summary'))) {
+        const named = ['Enter', 'Escape', 'Backspace'].includes(event.key) ? event.key : event.key.toLowerCase();
+        const said = latest.current.first(named);
+        if (said !== false) {
+          event.preventDefault();
+          if (target instanceof HTMLElement && target.closest('button')) target.blur();
+          setError(said || '');
+          return;
+        }
+      }
       if (digit) {
         if (!quick) before = now;
         type((now + event.key).slice(-digits));

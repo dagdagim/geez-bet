@@ -8,6 +8,8 @@ type Props = {
   /** What has been chosen so far, for a bet that needs more keys. */
   held?: React.ReactNode;
   help: KeyHelp[];
+  /** The line shown when nothing has been typed. */
+  hint?: string;
 };
 
 const ENDING: KeyHelp[] = [
@@ -16,7 +18,7 @@ const ENDING: KeyHelp[] = [
 ];
 
 /** The ticket's keyboard shortcuts: what has been typed, and a short list of the keys. */
-export function KeyBar({ typed, error, held, help }: Props) {
+export function KeyBar({ typed, error, held, help, hint = 'Shortcuts: type a number, then a key.' }: Props) {
   return (
     <div className="keybar">
       <p className="keybar-now" aria-live="polite">
@@ -26,7 +28,7 @@ export function KeyBar({ typed, error, held, help }: Props) {
             {held}
           </>
         ) : (
-          <span className="muted">Shortcuts: type a number, then a key.</span>
+          <span className="muted">{hint}</span>
         )}
       </p>
       {error && <p className="notice bad keybar-error" role="alert">{error}</p>}

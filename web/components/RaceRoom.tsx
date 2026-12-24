@@ -15,11 +15,13 @@ import { RaceStage } from './RaceStage';
 import { prepareRace } from './RaceTrack';
 import { TicketSlip, type Line } from './TicketSlip';
 import { Trap } from './Trap';
-import { KeyBar } from './KeyBar';
-import { focusStake, useShortcuts, type Keys } from './useShortcuts';
+import { KeyBar, type KeyHelp } from './KeyBar';
+import { focusStake, useShortcuts } from './useShortcuts';
 import { countdown, useServerClock } from './useServerClock';
 
 const MAX_BETS = 8;
+/** A bet being typed: A waits for S or O; the others take their numbers, joined with +. */
+type Typing = { raceId: number; kind: 'A' | 'WIN' | 'QUINELLA' | 'EXACTA'; text: string };
 
 type Props = {
   room: Room;
@@ -40,8 +42,9 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
   const leave = useCallback(() => setChoice({ id: room.id, watch: false }), [room.id]);
   const watching = choice?.id === room.id ? choice.watch : !intro;
 
-  /** Shortcuts: the first runner of a two-runner bet, held after A until S or O. */
-  const [held, setHeld] = useState<{ raceId: number; trap: number } | null>(null);
+  /** Shortcuts: the bet being typed, from its first key until its numbers are in. */
+  const [typing, setTyping] = useState<Typing | null>(null);
+  const typingNow = useRef<Typing | null>(null); // the same, for keys pressed before the page has caught up
   const side = useRef<HTMLElement>(null);
 
   useEffect(() => prepareRace(room.sport, room.runners), [room.id]);
@@ -58,12 +61,19 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
     setLines(rest.length < lines.length ? rest : [...lines, { ...bet, stake: lines.at(-1)?.stake ?? '10' }]);
   };
 
-  // Keyboard: a runner's number, then V for a win, or A, the second number and S (any order) or O (this order).
+  // Keyboard: the bet first, then its numbers. V and a number is a win. A, then S (any order) or O (this order),
+  // then two numbers joined with +. A bet is made once its last number is typed, or with Enter when that number
+  // could still go on (1 when there is a 12).
   const { one, many, bets } = SPORTS[room.sport];
-  const first = held?.raceId === room.id ? room.runners[held.trap - 1] : undefined;
-  const runnerOf = (typed: string) =>
-    typed === '' ? `Type the ${one}’s number first.`
-      : room.runners.find((runner) => numberOf(runner) === Number(typed)) ?? `No ${one} has number ${typed} in this race.`;
+  const entry = typing?.raceId === room.id ? typing : null;
+  const numbers = room.runners.map((runner) => String(numberOf(runner)));
+  const runnerOf = (text: string) => room.runners.find((runner) => String(numberOf(runner)) === text);
+  /** Another runner's number starts with this one, so it may not be finished yet. */
+  const goesOn = (text: string) => numbers.some((n) => n.length > text.length && n.startsWith(text));
+  const type = (next: Typing | null) => {
+    typingNow.current = next;
+    setTyping(next);
+  };
   /** Puts a bet on the ticket, or finds it there, and goes to its stake. */
   const add = (bet: Selection) => {
     if (!bets.includes(bet.type)) return `${BET_TYPE[bet.type]} bets are not taken on this race.`;
@@ -73,35 +83,82 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
     setLines([...lines.filter((line) => line !== there), there ?? { ...bet, stake: lines.at(-1)?.stake ?? '10' }]);
     setTimeout(() => focusStake(side.current));
   };
-  const pair = (type: 'QUINELLA' | 'EXACTA', typed: string) => {
-    if (!first) return `Type the first ${one}’s number and press A, then the second’s and ${type === 'QUINELLA' ? 'S' : 'O'}.`;
-    const second = runnerOf(typed);
-    if (typeof second === 'string') return second;
-    if (second.trap === first.trap) return `Pick two different ${many}.`;
-    setHeld(null);
-    const [a, b] = type === 'QUINELLA' ? [first.trap, second.trap].toSorted((x, y) => x - y) : [first.trap, second.trap];
-    return add({ type, first: a, second: b });
+  /** The numbers typed so far for a bet. `done` when Enter ends the last one. */
+  const numbersTyped = (now: Typing, text: string, done: boolean) => {
+    const parts = text.split('+');
+    const last = parts.at(-1)!;
+    if (last !== '' && !numbers.some((n) => n.startsWith(last))) {
+      type(null);
+      return `No ${one} has number ${last} in this race.`;
+    }
+    const need = now.kind === 'WIN' ? 1 : 2;
+    const ended = last !== '' && (done || (runnerOf(last) !== undefined && !goesOn(last)));
+    if (!ended || parts.length < need) {
+      if (done) return last === '' ? `Type the ${one}’s number.` : `Type + and the second ${one}’s number.`;
+      type({ ...now, text });
+      return;
+    }
+    const runners = parts.map(runnerOf);
+    const missing = parts.find((part, i) => !runners[i]);
+    type(null);
+    if (missing !== undefined) return `No ${one} has number ${missing} in this race.`;
+    const [a, b] = runners.map((runner) => runner!.trap);
+    if (now.kind === 'WIN') return add({ type: 'WIN', first: a, second: null });
+    if (a === b) return `Pick two different ${many}.`;
+    const kind = now.kind === 'QUINELLA' ? 'QUINELLA' : 'EXACTA';
+    const [first, second] = kind === 'QUINELLA' ? [a, b].toSorted((x, y) => x - y) : [a, b];
+    return add({ type: kind, first, second });
   };
-  const keys: Keys = {
-    v: (typed) => {
-      const runner = runnerOf(typed);
-      if (typeof runner === 'string') return runner;
-      setHeld(null);
-      return add({ type: 'WIN', first: runner.trap, second: null });
-    },
-    a: (typed) => {
-      const runner = runnerOf(typed);
-      if (typeof runner === 'string') return runner;
-      setHeld({ raceId: room.id, trap: runner.trap });
-    },
-    s: (typed) => pair('QUINELLA', typed),
-    o: (typed) => pair('EXACTA', typed),
-    Escape: () => setHeld(null),
+  const firstKey = (key: string): string | void | false => {
+    const now = typingNow.current?.raceId === room.id ? typingNow.current : null;
+    if (key === 'v') return type({ raceId: room.id, kind: 'WIN', text: '' });
+    if (key === 'a') return type({ raceId: room.id, kind: 'A', text: '' });
+    if (key === 's' || key === 'o') {
+      if (now?.kind !== 'A') {
+        type(null);
+        return `Press A first, then ${key.toUpperCase()}, then the two numbers joined with +.`;
+      }
+      return type({ raceId: room.id, kind: key === 's' ? 'QUINELLA' : 'EXACTA', text: '' });
+    }
+    if (key === 'Escape') return type(null);
+    const number = /^\d$/.test(key) || key === '+' || key === '=';
+    if (!now) return number ? 'Press the bet first: V for a win, A S for any order, A O for this order.' : false;
+    if (key === 'Backspace') return type(now.text ? { ...now, text: now.text.slice(0, -1) } : null);
+    if (now.kind === 'A') {
+      if (!number && key !== 'Enter') return false;
+      return 'After A, press S for any order or O for this order.';
+    }
+    if (key === 'Enter') return numbersTyped(now, now.text, true);
+    if (/^\d$/.test(key)) return numbersTyped(now, now.text + key, false);
+    if (!number) return false;
+    // + (or =, the same key without Shift) ends the first number.
+    const [firstNumber, second] = now.text.split('+');
+    if (now.kind === 'WIN') return 'A win is on one number. Type it, then the stake.';
+    if (second !== undefined) return 'This bet has two numbers.';
+    if (!firstNumber) return `Type the first ${one}’s number, then +.`;
+    if (!runnerOf(firstNumber)) {
+      type(null);
+      return `No ${one} has number ${firstNumber} in this race.`;
+    }
+    type({ ...now, text: `${now.text}+` });
   };
   const shortcuts = useShortcuts({
-    on: open && !!onSold, keys,
+    on: open && !!onSold, keys: {}, first: firstKey, onScan: () => type(null),
     onEnter: () => (focusStake(side.current) ? undefined : 'Pick a bet first, then press Enter to type its stake.'),
   });
+  const KIND = { WIN: 'Win', QUINELLA: 'Any order', EXACTA: 'Exact order' };
+  const parts = entry?.text.split('+') ?? [];
+  const typedNow = entry && (entry.kind === 'A' ? (
+    <><kbd>A</kbd> Now press S for any order, or O for this order.</>
+  ) : (
+    <>
+      {KIND[entry.kind]} <strong className="keybar-typed">{entry.text.replaceAll('+', ' + ') || '…'}</strong>{' '}
+      {entry.kind === 'WIN' ? (entry.text ? 'Press Enter to end the number.' : `Type the ${one}’s number.`)
+        : !entry.text ? 'Type the first number, then +.'
+          : parts.length === 1 ? 'Press +, then type the second number.'
+            : parts[1] ? 'Press Enter to end the number.' : 'Type the second number.'}
+    </>
+  ));
 
   if (closed && !room.void && watching) {
     return <RaceStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
@@ -158,12 +215,13 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
               key={room.id} room={room} open={open} lines={lines} onLines={setLines} onRemove={pick} onSold={onSold}
               keyboard={open && (
                 <KeyBar
-                  typed={shortcuts.typed} error={shortcuts.error}
-                  held={first && <>First <Trap n={numberOf(first)} sport={room.sport} small /> {first.name}. Type the second number, then S or O.</>}
+                  typed="" error={shortcuts.error} held={typedNow}
+                  hint="Shortcuts: press the bet, then the numbers."
                   help={[
-                    [['3', 'V'], `Win: ${one} 3 finishes 1st`],
-                    [['3', 'A', '5', 'S'], '3 and 5 finish 1st and 2nd, in any order'],
-                    [['3', 'A', '5', 'O'], '3 finishes 1st and 5 finishes 2nd'],
+                    [['V', '3'], `Win: ${one} 3 finishes 1st`],
+                    [['A', 'S', '3', '+', '5'], '3 and 5 finish 1st and 2nd, in any order'],
+                    [['A', 'O', '3', '+', '5'], '3 finishes 1st and 5 finishes 2nd'],
+                    ...(numbers.some(goesOn) ? [[['V', '1', 'Enter'], 'Enter ends a number that could go on, as 1 when there is a 12'] as KeyHelp] : []),
                   ]}
                 />
               )}
