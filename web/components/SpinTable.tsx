@@ -30,6 +30,7 @@ type Props = {
 };
 
 const MAX_LINES = 8;
+type Typing = { spinId: number; kind: 'N' | 'D'; text: string; done: number };
 
 /** The wheel and the table to bet on. When betting closes the spin fills the screen, and then it is back to betting. */
 export function SpinTable({ room, signedIn, onSold, intro, rights }: Props) {
@@ -39,6 +40,9 @@ export function SpinTable({ room, signedIn, onSold, intro, rights }: Props) {
   const leave = useCallback(() => setChoice({ id: room.id, watch: false }), [room.id]);
   const watching = choice?.id === room.id ? choice.watch : !intro;
   const side = useRef<HTMLElement>(null);
+  /** Shortcuts: N or D and the numbers typed after it. `done` counts the numbers already on the ticket. */
+  const [typing, setTyping] = useState<Typing | null>(null);
+  const typingNow = useRef<Typing | null>(null); // the same, for keys pressed before the page has caught up
   useEffect(() => {
     if (soundChoice.read()) preloadSpin();
   }, []);
@@ -54,30 +58,94 @@ export function SpinTable({ room, signedIn, onSold, intro, rights }: Props) {
     else if (lines.length < MAX_LINES) change([...lines, { spot, stake: lines.at(-1)?.stake ?? '10' }]);
   };
 
-  // Keyboard: a number and Space, 1 2 or 3 and D for a dozen, O E R B for odd, even, red and black, C clears the ticket.
+  // Keyboard, as on the races: the bet first, then its numbers. N then numbers joined with + (each its own bet),
+  // D then 1, 2 or 3 for dozens, O E R B for odd, even, red and black, C clears the ticket. A number goes on the
+  // ticket once it can't go on (4, or 17) or when + or Enter ends it (3, which could be 30). Enter then goes to the stake.
   /** Puts a bet on the ticket. Returns why it can't, if it can't. Pressing it again does not take it off, as a click does. */
   const add = (spot: Spot) => {
     if (lines.some((line) => line.spot === spot)) return `${spotName(spot)} is already on the ticket.`;
     if (lines.length >= MAX_LINES) return `A ticket holds up to ${MAX_LINES} bets.`;
     change([...lines, { spot, stake: lines.at(-1)?.stake ?? '10' }]);
   };
+  const entry = typing?.spinId === room.id ? typing : null;
+  const type = (next: Typing | null) => {
+    typingNow.current = next;
+    setTyping(next);
+  };
+  /** Adds the number being typed, if there is one not yet added, and returns why it couldn't be. */
+  const endNumber = (now: Typing) => {
+    const parts = now.text.split('+');
+    const part = parts.at(-1)!;
+    if (part === '' || now.done >= parts.length) return;
+    type({ ...now, done: parts.length });
+    return add(now.kind === 'N' ? `N${Number(part)}` : `D${part}` as Spot);
+  };
+  const firstKey = (key: string): string | void | false => {
+    const now = typingNow.current?.spinId === room.id ? typingNow.current : null;
+    const single = { o: 'ODD', e: 'EVEN', r: 'RED', b: 'BLACK' } as const;
+    if (key === 'n' || key === 'd' || key in single) {
+      const left = now ? endNumber(now) : undefined; // a number left waiting goes on first
+      if (key in single) {
+        type(null);
+        return add(single[key as keyof typeof single]) || left;
+      }
+      type({ spinId: room.id, kind: key === 'n' ? 'N' : 'D', text: '', done: 0 });
+      return left;
+    }
+    if (key === 'c') {
+      type(null);
+      return change([]);
+    }
+    if (key === 'Escape') return type(null);
+    const digit = /^\d$/.test(key);
+    const plus = key === '+' || key === '=';
+    if (!now) return digit || plus ? 'Press the bet first: N for a number, D for a dozen, or O, E, R, B.' : false;
+    const parts = now.text.split('+');
+    const part = parts.at(-1)!;
+    if (key === 'Backspace') {
+      if (!now.text) return type(null);
+      // A number already on the ticket stays there: its line has a Remove button.
+      if (!now.text.endsWith('+') && now.done >= parts.length) return 'That number is on the ticket already. Use Remove there to take it off.';
+      return type({ ...now, text: now.text.slice(0, -1) });
+    }
+    if (key === 'Enter') {
+      const why = endNumber(now);
+      type(null);
+      if (why) return why;
+      // After the page shows the number just added, so that its stake is the one typed.
+      setTimeout(() => focusStake(side.current) || shortcuts.setError('Add a bet first, then press Enter to type its stake.'));
+    }
+    if (plus) {
+      if (part === '') return 'Type a number first, then + and the next.';
+      const why = endNumber(now);
+      type({ ...typingNow.current!, text: `${now.text}+` });
+      return why;
+    }
+    if (!digit) return false;
+    if (now.done >= parts.length) return 'Press + before the next number.';
+    const next = part + key;
+    const most = now.kind === 'N' ? 36 : 3;
+    if (Number(next) > most || (now.kind === 'D' && next === '0')) {
+      return now.kind === 'N' ? 'The wheel’s numbers are 0 to 36.' : 'Dozens are 1, 2 and 3.';
+    }
+    const typed = { ...now, text: now.text + key };
+    type(typed);
+    // It can't go on when no number starts with it: 0, 4 to 9, or two digits.
+    if (next === '0' || Number(`${next}0`) > most) return endNumber(typed);
+  };
   const shortcuts = useShortcuts({
-    on: open && !!onSold,
-    keys: {
-      ' ': (typed) => {
-        if (typed === '') return 'Type a number first, then press Space.';
-        const n = Number(typed);
-        return n > 36 ? 'The wheel’s numbers are 0 to 36.' : add(`N${n}`);
-      },
-      d: (typed) => (typed === '1' || typed === '2' || typed === '3' ? add(`D${typed}`) : 'Type 1, 2 or 3 for the dozen, then press D.'),
-      o: () => add('ODD'),
-      e: () => add('EVEN'),
-      r: () => add('RED'),
-      b: () => add('BLACK'),
-      c: () => change([]),
-    },
+    on: open && !!onSold, keys: {}, first: firstKey, onScan: () => type(null),
     onEnter: () => (focusStake(side.current) ? undefined : 'Add a bet first, then press Enter to type its stake.'),
   });
+  const typedNow = entry && (
+    <>
+      {entry.kind === 'N' ? 'Number' : 'Dozen'} <strong className="keybar-typed">{entry.text.replaceAll('+', ' + ') || '…'}</strong>{' '}
+      {!entry.text ? `Type ${entry.kind === 'N' ? 'the number' : '1, 2 or 3'}.`
+        : entry.text.endsWith('+') ? 'Type the next number.'
+          : entry.done < entry.text.split('+').length ? 'Press + for another, or Enter to end it.'
+            : 'Press + for another, or Enter for the stake.'}
+    </>
+  );
 
   if (closed && !room.void && watching) {
     return <SpinStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
@@ -134,10 +202,12 @@ export function SpinTable({ room, signedIn, onSold, intro, rights }: Props) {
               key={room.id} room={room} open={open} lines={lines} onChange={change} onSold={onSold}
               keyboard={open && (
                 <KeyBar
-                  typed={shortcuts.typed} error={shortcuts.error}
+                  typed="" error={shortcuts.error} held={typedNow} hint="Shortcuts: press the bet, then the numbers."
                   help={[
-                    [['17', 'Space'], 'Number 17'],
-                    [['1', 'D'], 'First dozen, 1 to 12. 2 D is 13 to 24, 3 D is 25 to 36'],
+                    [['N', '17'], 'Number 17'],
+                    [['N', '3', '+', '17', '+', '25'], 'Numbers 3, 17 and 25, each its own bet'],
+                    [['N', '3', 'Enter'], 'Enter ends a number that could go on, as 3 (or 30 to 36)'],
+                    [['D', '1'], 'First dozen, 1 to 12. D 2 is 13 to 24, D 3 is 25 to 36'],
                     [['O'], 'Odd'],
                     [['E'], 'Even'],
                     [['R'], 'Red'],

@@ -14,7 +14,8 @@ type Props = {
 
 const ENDING: KeyHelp[] = [
   [['Enter'], 'Go to the stake. Type it, then Enter prints the ticket'],
-  [['Esc'], 'Back to picking, or forget what was typed'],
+  [['Backspace'], 'Takes back the last digit typed'],
+  [['Esc'], 'Cancels what is being typed, or leaves the stake box'],
 ];
 
 /** The ticket's keyboard shortcuts: what has been typed, and a short list of the keys. */
