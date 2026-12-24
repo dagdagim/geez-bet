@@ -326,6 +326,29 @@ button.odds:hover:not(:disabled) { border-color: var(--ink); }
 .slip-lines li > div:last-child { text-align: right; }
 .slip-lines input { text-align: right; font-weight: 700; }
 .stake-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+/* Cashier keyboard shortcuts, at the top of a ticket */
+.keybar {
+  display: grid; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius);
+  background: var(--sunken); font-size: 15px;
+}
+.keybar-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; }
+.keybar-typed {
+  min-width: 40px; padding: 0 8px; border-radius: 6px; background: var(--night); color: #fff; text-align: center;
+  font: 700 20px/30px var(--font-display), sans-serif; font-variant-numeric: tabular-nums;
+}
+.keybar-error { padding: 6px 10px; }
+.keybar-help summary { cursor: pointer; font-weight: 600; color: var(--link); width: fit-content; }
+.keybar-help ul { display: grid; gap: 6px; margin-top: 8px; padding: 0; list-style: none; }
+.keybar-help li { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.keybar-help li > span { display: flex; flex-wrap: wrap; gap: 3px; }
+kbd {
+  display: inline-block; min-width: 24px; padding: 0 6px; border: 1px solid var(--line); border-bottom-width: 2px;
+  border-radius: 5px; background: var(--surface); text-align: center; font: 700 13px/22px ui-monospace, Consolas, monospace;
+}
+.every-stake { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 8px; align-items: center; font-weight: 600; }
+.every-stake input { text-align: right; font-weight: 700; }
+/* Phones and tablets have no keyboard for the shortcuts. */
+@media (hover: none) and (pointer: coarse) { .keybar { display: none; } }
 .answer {
   width: min(560px, calc(100vw - 24px)); padding: 0; border: 0; border-radius: 12px; color: var(--ink); overflow: hidden auto;
 }

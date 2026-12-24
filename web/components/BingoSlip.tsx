@@ -8,6 +8,7 @@ import { credits, parseStake } from '@/lib/format';
 import { payout } from '@/lib/payout';
 import type { BingoRoom } from '@/lib/room';
 import type { Ticket } from '@/lib/tickets';
+import { STAKE, stakeKeys } from './useShortcuts';
 
 /** One card on the ticket being made. The stake is as it was typed. */
 export type BingoSet = { card: number; stake: string };
@@ -21,10 +22,12 @@ type Props = {
   /** Shows a card on the board again. */
   onShow: (card: number) => void;
   onSold: (ticket: Ticket) => void;
+  /** The keyboard shortcuts, at the top. */
+  keyboard?: React.ReactNode;
 };
 
 /** The ticket being made: the cards and their stakes. Printing it sells it. */
-export function BingoSlip({ room, open, sets, onChange, onShow, onSold }: Props) {
+export function BingoSlip({ room, open, sets, onChange, onShow, onSold, keyboard }: Props) {
   const [error, setError] = useState('');
   const [busy, start] = useTransition();
   const stakes = sets.map((set) => parseStake(set.stake));
@@ -41,10 +44,20 @@ export function BingoSlip({ room, open, sets, onChange, onShow, onSold }: Props)
       onChange([]);
       onSold(ticket);
     });
+  /** Enter in a stake box. */
+  const enter = () => {
+    if (busy) return;
+    if (stakes.includes(null)) setError('Type a stake for every card.');
+    else print();
+  };
+  // With several cards the keyboard types one stake for all of them.
+  const every = sets.every((set) => set.stake === sets[0]?.stake) ? (sets[0]?.stake ?? '') : '';
+  const setEvery = (stake: string) => onChange(sets.map((set) => ({ ...set, stake })));
 
   return (
     <section className="panel slip" aria-labelledby="slip-title">
       <h2 id="slip-title">New ticket</h2>
+      {keyboard}
       {!open ? (
         <p className="muted">No bets are being taken right now.</p>
       ) : sets.length === 0 ? (
@@ -63,6 +76,7 @@ export function BingoSlip({ room, open, sets, onChange, onShow, onSold }: Props)
                   <input
                     aria-label={`Stake: card ${set.card}`} inputMode="decimal" autoComplete="off" value={set.stake}
                     aria-invalid={stakes[i] === null} onChange={(event) => setStake(event.target.value, i)}
+                    {...{ [STAKE]: sets.length === 1 ? 'now' : '' }} onKeyDown={stakeKeys(enter)}
                   />
                   <button
                     type="button" className="link-button" aria-label={`Remove card ${set.card}`}
@@ -74,6 +88,16 @@ export function BingoSlip({ room, open, sets, onChange, onShow, onSold }: Props)
               </li>
             ))}
           </ul>
+          {sets.length > 1 && (
+            <label className="every-stake">
+              Stake for every card
+              <input
+                inputMode="decimal" autoComplete="off" value={every} placeholder="Mixed"
+                aria-invalid={every !== '' && parseStake(every) === null} onChange={(event) => setEvery(event.target.value)}
+                {...{ [STAKE]: 'now' }} onKeyDown={stakeKeys(enter)}
+              />
+            </label>
+          )}
           <div className="stake-chips" role="group" aria-label="Stake for every card">
             {[10, 20, 50, 100].map((amount) => (
               <button key={amount} type="button" className="chip" onClick={() => onChange(sets.map((set) => ({ ...set, stake: String(amount) })))}>

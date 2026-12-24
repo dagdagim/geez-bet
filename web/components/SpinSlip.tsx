@@ -9,6 +9,7 @@ import type { SpinRoom } from '@/lib/room';
 import { mostSpin, numbersOf, spinOdds, spotName, type Spot } from '@/lib/spin-rules';
 import type { Ticket } from '@/lib/tickets';
 import { SpotChip } from './BetPick';
+import { stakeKeys } from './useShortcuts';
 
 const MAX_LINES = 8; // as lib/tickets.ts allows
 
@@ -41,6 +42,12 @@ export function SpinSlip({ room, open, lines, onChange, onSold }: Props) {
       onChange([]);
       onSold(ticket);
     });
+  /** Enter in a stake box prints, as on the other games' tickets. */
+  const enter = () => {
+    if (busy) return;
+    if (stakes.includes(null)) setError('Type a stake for every bet.');
+    else print();
+  };
 
   return (
     <section className="panel slip" aria-labelledby="slip-title">
@@ -62,6 +69,7 @@ export function SpinSlip({ room, open, lines, onChange, onSold }: Props) {
                   <input
                     aria-label={`Stake on ${spotName(line.spot)}`} inputMode="decimal" autoComplete="off" value={line.stake}
                     aria-invalid={stakes[i] === null} onChange={(event) => setStake(event.target.value, i)}
+                    onKeyDown={stakeKeys(enter)}
                   />
                   <button
                     type="button" className="link-button" aria-label={`Remove ${spotName(line.spot)}`}

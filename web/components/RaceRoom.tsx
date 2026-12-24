@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import { credits } from '@/lib/format';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BET_TYPE, credits } from '@/lib/format';
 import type { Room } from '@/lib/room';
 import { numberOf, SPORTS, type Selection } from '@/lib/sports';
 import type { Rights } from '@/lib/games';
@@ -15,7 +15,11 @@ import { RaceStage } from './RaceStage';
 import { prepareRace } from './RaceTrack';
 import { TicketSlip, type Line } from './TicketSlip';
 import { Trap } from './Trap';
+import { KeyBar } from './KeyBar';
+import { focusStake, useShortcuts, type Keys } from './useShortcuts';
 import { countdown, useServerClock } from './useServerClock';
+
+const MAX_BETS = 8;
 
 type Props = {
   room: Room;
@@ -36,13 +40,14 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
   const leave = useCallback(() => setChoice({ id: room.id, watch: false }), [room.id]);
   const watching = choice?.id === room.id ? choice.watch : !intro;
 
+  /** Shortcuts: the first runner of a two-runner bet, held after A until S or O. */
+  const [held, setHeld] = useState<{ raceId: number; trap: number } | null>(null);
+  const side = useRef<HTMLElement>(null);
+
   useEffect(() => prepareRace(room.sport, room.runners), [room.id]);
 
   const closed = now >= room.closesAt;
   const open = !closed && room.betting && !room.void;
-  if (closed && !room.void && watching) {
-    return <RaceStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
-  }
 
   // A ticket being made only counts for the race it was started on.
   const lines = draft.raceId === room.id ? draft.lines : [];
@@ -52,6 +57,55 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
     // Picking the same bet again takes it off. A new one starts with the stake used last.
     setLines(rest.length < lines.length ? rest : [...lines, { ...bet, stake: lines.at(-1)?.stake ?? '10' }]);
   };
+
+  // Keyboard: a runner's number, then V for a win, or A, the second number and S (any order) or O (this order).
+  const { one, many, bets } = SPORTS[room.sport];
+  const first = held?.raceId === room.id ? room.runners[held.trap - 1] : undefined;
+  const runnerOf = (typed: string) =>
+    typed === '' ? `Type the ${one}’s number first.`
+      : room.runners.find((runner) => numberOf(runner) === Number(typed)) ?? `No ${one} has number ${typed} in this race.`;
+  /** Puts a bet on the ticket, or finds it there, and goes to its stake. */
+  const add = (bet: Selection) => {
+    if (!bets.includes(bet.type)) return `${BET_TYPE[bet.type]} bets are not taken on this race.`;
+    const there = lines.find((line) => sameBet(line, bet));
+    if (!there && lines.length >= MAX_BETS) return `A ticket holds up to ${MAX_BETS} bets.`;
+    // The bet being staked is the last one.
+    setLines([...lines.filter((line) => line !== there), there ?? { ...bet, stake: lines.at(-1)?.stake ?? '10' }]);
+    setTimeout(() => focusStake(side.current));
+  };
+  const pair = (type: 'QUINELLA' | 'EXACTA', typed: string) => {
+    if (!first) return `Type the first ${one}’s number and press A, then the second’s and ${type === 'QUINELLA' ? 'S' : 'O'}.`;
+    const second = runnerOf(typed);
+    if (typeof second === 'string') return second;
+    if (second.trap === first.trap) return `Pick two different ${many}.`;
+    setHeld(null);
+    const [a, b] = type === 'QUINELLA' ? [first.trap, second.trap].toSorted((x, y) => x - y) : [first.trap, second.trap];
+    return add({ type, first: a, second: b });
+  };
+  const keys: Keys = {
+    v: (typed) => {
+      const runner = runnerOf(typed);
+      if (typeof runner === 'string') return runner;
+      setHeld(null);
+      return add({ type: 'WIN', first: runner.trap, second: null });
+    },
+    a: (typed) => {
+      const runner = runnerOf(typed);
+      if (typeof runner === 'string') return runner;
+      setHeld({ raceId: room.id, trap: runner.trap });
+    },
+    s: (typed) => pair('QUINELLA', typed),
+    o: (typed) => pair('EXACTA', typed),
+    Escape: () => setHeld(null),
+  };
+  const shortcuts = useShortcuts({
+    on: open && !!onSold, keys,
+    onEnter: () => (focusStake(side.current) ? undefined : 'Pick a bet first, then press Enter to type its stake.'),
+  });
+
+  if (closed && !room.void && watching) {
+    return <RaceStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
+  }
   const { last } = room;
   const won = last.bets.reduce((sum, bet) => sum + (bet.status === 'WON' ? bet.paid : 0), 0);
 
@@ -98,10 +152,21 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
           <p className="fingerprint">Result fingerprint (SHA-256), set before betting opened: {room.hash}</p>
         </div>
 
-        <aside className="room-side">
+        <aside className="room-side" ref={side}>
           {onSold ? (
             <TicketSlip
               key={room.id} room={room} open={open} lines={lines} onLines={setLines} onRemove={pick} onSold={onSold}
+              keyboard={open && (
+                <KeyBar
+                  typed={shortcuts.typed} error={shortcuts.error}
+                  held={first && <>First <Trap n={numberOf(first)} sport={room.sport} small /> {first.name}. Type the second number, then S or O.</>}
+                  help={[
+                    [['3', 'V'], `Win: ${one} 3 finishes 1st`],
+                    [['3', 'A', '5', 'S'], '3 and 5 finish 1st and 2nd, in any order'],
+                    [['3', 'A', '5', 'O'], '3 finishes 1st and 5 finishes 2nd'],
+                  ]}
+                />
+              )}
             />
           ) : intro ? null : signedIn ? (
             <section className="panel">

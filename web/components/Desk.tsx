@@ -45,9 +45,10 @@ export function Desk({ game, rights, now, recent, till }: Props) {
 
   const onSold = useCallback((ticket: Ticket) => setPaper({ ticket, copy: false }), []);
 
+  // The cursor is left on the page, not in the check box, so the game's keyboard shortcuts work straight away.
   const close = () => {
     setAnswer(null);
-    scanBox.current?.focus();
+    scanBox.current?.blur();
   };
 
   return (
@@ -62,7 +63,7 @@ export function Desk({ game, rights, now, recent, till }: Props) {
         >
           <label htmlFor="code">Check a ticket</label>
           <input
-            id="code" ref={scanBox} autoFocus autoComplete="off" inputMode="numeric" value={code}
+            id="code" ref={scanBox} autoComplete="off" inputMode="numeric" value={code}
             placeholder="Scan the barcode or type its number" onChange={(event) => setCode(event.target.value)}
           />
           <button className="button secondary" disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>

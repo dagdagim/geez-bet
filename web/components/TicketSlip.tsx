@@ -10,6 +10,7 @@ import { numberOf, runnersOf, type Selection } from '@/lib/sports';
 import type { Ticket } from '@/lib/tickets';
 import { oddsOf } from './Racecard';
 import { Trap } from './Trap';
+import { STAKE, stakeKeys } from './useShortcuts';
 
 export type Line = Selection & { stake: string };
 type Props = {
@@ -19,10 +20,12 @@ type Props = {
   onLines: (lines: Line[]) => void;
   onRemove: (line: Line) => void;
   onSold: (ticket: Ticket) => void;
+  /** The keyboard shortcuts, at the top. */
+  keyboard?: React.ReactNode;
 };
 
 /** The ticket being made. Printing it sells it. */
-export function TicketSlip({ room, open, lines, onLines, onRemove, onSold }: Props) {
+export function TicketSlip({ room, open, lines, onLines, onRemove, onSold, keyboard }: Props) {
   const [error, setError] = useState('');
   const [busy, start] = useTransition();
   const stakes = lines.map((line) => parseStake(line.stake));
@@ -39,10 +42,17 @@ export function TicketSlip({ room, open, lines, onLines, onRemove, onSold }: Pro
       onLines([]);
       onSold(ticket);
     });
+  /** Enter in a stake box. */
+  const enter = () => {
+    if (busy) return;
+    if (stakes.includes(null)) setError('Type a stake for every bet.');
+    else print();
+  };
 
   return (
     <section className={lines.length > 0 ? 'panel slip slip-active' : 'panel slip'} aria-labelledby="slip-title">
       <h2 id="slip-title">New ticket</h2>
+      {keyboard}
       {!open ? (
         <p className="muted">No bets are being taken right now.</p>
       ) : lines.length === 0 ? (
@@ -67,6 +77,7 @@ export function TicketSlip({ room, open, lines, onLines, onRemove, onSold }: Pro
                     <input
                       aria-label={`Stake: ${label}`} inputMode="decimal" autoComplete="off" value={line.stake}
                       aria-invalid={stakes[i] === null} onChange={(event) => setStake(i, event.target.value)}
+                      {...{ [STAKE]: i === lines.length - 1 ? 'now' : '' }} onKeyDown={stakeKeys(enter)}
                     />
                     <button type="button" className="link-button" aria-label={`Remove ${label}`} onClick={() => onRemove(line)}>
                       Remove

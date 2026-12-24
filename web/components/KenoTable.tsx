@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { credits } from '@/lib/format';
 import { MAX_PICKS, NUMBERS } from '@/lib/keno-rules';
 import { preloadKeno } from '@/lib/keno-sound';
@@ -16,6 +16,8 @@ import { KenoBoard } from './KenoBoard';
 import { KenoPays } from './KenoPays';
 import { KenoSlip, type KenoSet } from './KenoSlip';
 import { KenoStage } from './KenoStage';
+import { KeyBar } from './KeyBar';
+import { focusStake, useShortcuts } from './useShortcuts';
 import { countdown, useServerClock } from './useServerClock';
 
 type Props = {
@@ -38,15 +40,13 @@ export function KenoTable({ room, signedIn, onSold, intro, rights }: Props) {
   const [choice, setChoice] = useState<{ id: number; watch: boolean }>(); // made for one draw
   const leave = useCallback(() => setChoice({ id: room.id, watch: false }), [room.id]);
   const watching = choice?.id === room.id ? choice.watch : !intro;
+  const side = useRef<HTMLElement>(null);
   useEffect(() => {
     if (soundChoice.read()) preloadKeno();
   }, []);
 
   const closed = now >= room.closesAt;
   const open = !closed && room.betting && !room.void;
-  if (closed && !room.void && watching) {
-    return <KenoStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
-  }
 
   // A ticket being made only counts for the draw it was started on.
   const { sets, at } = draft.drawId === room.id ? draft : { sets: [EMPTY], at: 0 };
@@ -61,6 +61,32 @@ export function KenoTable({ room, signedIn, onSold, intro, rights }: Props) {
     const left = Array.from({ length: NUMBERS }, (_, i) => i + 1);
     setPicks(Array.from({ length: count }, () => left.splice(Math.floor(Math.random() * left.length), 1)[0]));
   };
+
+  // Keyboard: a number and Space adds it, Q picks for the customer (as many as typed first), C clears the ticket.
+  const shortcuts = useShortcuts({
+    on: open && !!onSold,
+    keys: {
+      ' ': (typed) => {
+        const n = Number(typed);
+        if (typed === '') return 'Type a number first, then press Space.';
+        if (n < 1 || n > NUMBERS) return `Keno numbers are 1 to ${NUMBERS}.`;
+        if (picks.includes(n)) return `${n} is already on the ticket.`;
+        if (picks.length >= MAX_PICKS) return `A bet holds up to ${MAX_PICKS} numbers.`;
+        setPicks([...picks, n]);
+      },
+      q: (typed) => {
+        const count = typed === '' ? MAX_PICKS : Number(typed);
+        if (count < 1 || count > MAX_PICKS) return `Quick pick takes 1 to ${MAX_PICKS} numbers.`;
+        pickForMe(count);
+      },
+      c: () => change([{ ...EMPTY, stake: sets[at].stake }], 0),
+    },
+    onEnter: () => (focusStake(side.current) ? undefined : 'Add numbers first, then press Enter to type the stake.'),
+  });
+
+  if (closed && !room.void && watching) {
+    return <KenoStage key={room.id} room={room} now={now} serverTime={serverTime} onLeave={leave} />;
+  }
 
   const [last] = room.before;
   const won = room.lastBets.reduce((sum, bet) => sum + (bet.status === 'WON' ? bet.paid : 0), 0);
@@ -113,9 +139,21 @@ export function KenoTable({ room, signedIn, onSold, intro, rights }: Props) {
           <KenoPays pays={room.pays} />
           <p className="fingerprint">Result fingerprint (SHA-256), set before betting opened: {room.hash}</p>
         </div>
-        <aside className="room-side">
+        <aside className="room-side" ref={side}>
           {onSold ? (
-            <KenoSlip key={room.id} room={room} open={open} sets={sets} at={at} onChange={change} onSold={onSold} />
+            <KenoSlip
+              key={room.id} room={room} open={open} sets={sets} at={at} onChange={change} onSold={onSold}
+              keyboard={open && (
+                <KeyBar
+                  typed={shortcuts.typed} error={shortcuts.error}
+                  help={[
+                    [['7', 'Space'], 'Adds 7 to the ticket'],
+                    [['Q'], `Quick pick: ${MAX_PICKS} numbers. Type how many first for fewer, as in 5 Q`],
+                    [['C'], 'Clears the ticket'],
+                  ]}
+                />
+              )}
+            />
           ) : (
             <>
               <section className="panel page">
