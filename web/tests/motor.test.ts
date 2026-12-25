@@ -119,7 +119,7 @@ test('a site that raced bikes and cars 1 to 6 draws them from fifteen from the n
   for (const sport of MOTOR) {
     await db.run(`UPDATE programmes SET card = (card::jsonb - 'pool')::text WHERE first_id = $1`, SPORTS[sport].firstId);
   }
-  await db.run('DELETE FROM steps WHERE id >= (SELECT max(id) - 4 FROM steps)'); // the pools, the pace of dogs and horses, test picks and test events
+  await db.run('DELETE FROM steps WHERE id >= 15'); // the pools and every step after them
   const ids = await Promise.all(MOTOR.map(async (sport) => (await raceIdAt(db, sport, Date.now()))!));
   for (const id of ids) assert.deepEqual((await getRace(db, id)).runners.map(numberOf), numbersTo(6));
 

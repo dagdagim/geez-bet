@@ -153,7 +153,7 @@ test('a site that had one Telebirr and one CBE number keeps them as accounts, an
   await db.run('DROP TABLE pay_accounts');
   await db.run("INSERT INTO settings VALUES ('house', $1) ON CONFLICT (key) DO UPDATE SET value = $1", JSON.stringify({ telebirr: '0916466694', cbe: '1000281513536', minStake: 1000 }));
   await db.run("INSERT INTO deposits (user_id, method, amount, sent_at, reference) VALUES ($1, 'cbe', 5000, 1, 'FT25001OLDOLD')", id);
-  await db.run('DELETE FROM steps WHERE id >= (SELECT max(id) - 7 FROM steps)'); // the accounts, phone payments, Bingo, pools, pace, test picks and test events
+  await db.run('DELETE FROM steps WHERE id >= 12'); // the accounts and every step after them
 
   const upgraded = await openDatabase(source);
   assert.deepEqual((await listPayAccounts(upgraded)).map((a) => [a.bank, a.number, a.holder]), [['Telebirr', '0916466694', ''], ['CBE', '1000281513536', '']]);

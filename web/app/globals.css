@@ -716,6 +716,8 @@ a.payment-shot { padding: 0; border: 1px solid var(--line); }
 .payment-shot img { width: 100%; height: 100%; object-fit: contain; }
 .payment-state .sub { min-width: 220px; white-space: normal; }
 .payment-sum { font: 700 30px/1.1 var(--font-display), sans-serif; }
+.payments > li.withdrawal { grid-template-columns: minmax(0, 1fr); }
+.withdraw-birr { margin-top: 6px; }
 .dogs { padding: 0; list-style: none; }
 .dogs li { border-top: 1px solid var(--line); }
 .dogs summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 48px; cursor: pointer; }

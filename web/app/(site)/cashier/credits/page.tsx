@@ -13,7 +13,7 @@ const NAME: Record<Period, string> = { day: 'Today', week: 'This week', month: '
 
 const WHAT: Record<CreditLine['kind'], string> = {
   START: 'Opening balance', DEPOSIT: 'Payment accepted', ADMIN: 'Changed by the admin', SALE: 'Ticket sold', WIN: 'Winnings',
-  REFUND: 'Stake given back',
+  REFUND: 'Stake given back', WITHDRAWAL: 'Withdrawal',
 };
 
 export default async function CreditLogPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {

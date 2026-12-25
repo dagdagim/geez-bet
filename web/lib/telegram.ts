@@ -7,6 +7,7 @@ import { CREDITS_PER_BIRR, imageType, PROMOTION_CREDITS_PER_BIRR, listDeposits, 
 import { credits, parseStake } from './format.ts';
 import { requestOf, waitingRequests, type GameRequest } from './game-access.ts';
 import { GAMES, isGame, type Game } from './games.ts';
+import { listWithdrawals, METHODS } from './withdrawals.ts';
 
 type Admin = { id: number; name: string };
 export type Bot = {
@@ -220,6 +221,26 @@ export async function closeDeposit(db: Queries, id: number, by?: string) {
   await attempt(call(bot.token, deposit.screenshot ? 'editMessageCaption' : 'editMessageText', {
     chat_id: place.telegram_chat, message_id: place.telegram_message, [deposit.screenshot ? 'caption' : 'text']: text,
   }));
+}
+
+// ------------------------------------------------------------------ showing withdrawals
+
+/**
+ * Tells the group that a player wants birr. There are no buttons: the birr is sent by hand, and then marked paid on
+ * the site's Withdrawals page.
+ */
+export async function showWithdrawal(db: Db, id: number) {
+  const bot = await getBot(db);
+  const [w] = bot?.group ? await listWithdrawals(db, { id }, 1) : [];
+  if (!bot?.group || w?.status !== 'PENDING') return;
+  const text = [
+    `Withdrawal ${w.id} from ${w.player}`,
+    `Send ${credits(w.birr)} birr by ${METHODS[w.method]} to ${w.account}`,
+    `${credits(w.credits)} credits have been taken from the account.`,
+    '',
+    'Mark it paid on the Withdrawals page once the money is sent.',
+  ].join('\n');
+  await attempt(call(bot.token, 'sendMessage', { chat_id: bot.group, text }));
 }
 
 // ------------------------------------------------------------------ showing requests to sell a game

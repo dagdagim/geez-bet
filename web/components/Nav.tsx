@@ -8,7 +8,7 @@ export function Nav({ role }: { role: Role | null }) {
   const path = usePathname();
   // The games themselves are reached from the cards at the bottom of each one.
   const links = [['/', 'Play'], ['/results', 'Results']];
-  if (role === 'player') links.push(['/cashier', 'Cashier'], ['/bets', 'My bets'], ['/scan', 'Scan'], ['/add-money', 'Add money']);
+  if (role === 'player') links.push(['/cashier', 'Cashier'], ['/bets', 'My bets'], ['/scan', 'Scan'], ['/add-money', 'Add money'], ['/withdraw', 'Withdraw']);
   if (role === 'admin') links.push(['/admin', 'Admin']);
   return (
     <nav aria-label="Main">

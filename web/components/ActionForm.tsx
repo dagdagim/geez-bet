@@ -10,6 +10,8 @@ type Props = {
   confirm?: string;
   /** Empties the form once it has worked. */
   clears?: boolean;
+  /** Called each time it has worked. */
+  onDone?: () => void;
   look?: 'button' | 'secondary' | 'danger' | 'link';
   className?: string;
   children?: React.ReactNode;
@@ -18,12 +20,13 @@ type Props = {
 const LOOKS = { button: 'button', secondary: 'button secondary', danger: 'button danger', link: 'link-button' };
 
 /** An admin form: sends itself, then says what was done or what is wrong, keeping what was typed. */
-export function ActionForm({ action, button, confirm: question, clears, look = 'button', className, children }: Props) {
+export function ActionForm({ action, button, confirm: question, clears, onDone, look = 'button', className, children }: Props) {
   const [state, send, pending] = useActionState<FormState, FormData>(action, {});
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (clears && state.at) form.current?.reset();
-  }, [clears, state.at]);
+    if (state.at) onDone?.();
+  }, [clears, state.at]); // once for each time it worked, not each time onDone changes
   return (
     <form
       ref={form} className={className}

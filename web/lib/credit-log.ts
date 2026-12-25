@@ -1,7 +1,7 @@
 // The credit log: every change to an account's credits, written in the same transaction as the change.
 import type { Queries } from './db.ts';
 
-export type CreditKind = 'START' | 'DEPOSIT' | 'ADMIN' | 'SALE' | 'WIN' | 'REFUND';
+export type CreditKind = 'START' | 'DEPOSIT' | 'ADMIN' | 'SALE' | 'WIN' | 'REFUND' | 'WITHDRAWAL';
 
 /** Writes down a change just made to an account's credits, with the balance it left. */
 export async function logCredits(
