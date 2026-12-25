@@ -13,6 +13,7 @@ import { lastFinished, raceIdAt, rulesOf, scheduleOf } from './schedule.ts';
 import { getSpinRules, getSpins, type Spin } from './spin.ts';
 import { FIRST_SPIN, isSpin, isSpot, lastSpun, numbersOf, spinIdAt, spinOdds, spinSchedule, spotOf, type Spot } from './spin-rules.ts';
 import { ALL_SPORTS, idsOf, numberOf, runnersOf, sportOf, SPORTS, type BetType, type Selection } from './sports.ts';
+import { applyAutomaticTestPicks } from './test-mode.ts';
 
 type AnyBet = {
   id: number;
@@ -273,6 +274,7 @@ const selectionOf = (row: Record<string, unknown>): Selection => ({
 
 /** Pays open bets on finished races and draws into their accounts, for one player or for everyone. Safe to repeat. */
 export async function settleBets(db: Db, now: number, userId: number | null = null) {
+  await applyAutomaticTestPicks(db, now);
   // For each sport, from its first race to the last one finished, as pairs of ids.
   const finished = await Promise.all(ALL_SPORTS.map(async (sport) => [idsOf(sport)[0], await lastFinished(db, sport, now)]));
   const due = (db: Queries) => db.all(

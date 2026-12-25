@@ -9,6 +9,7 @@ import { bingoNumber, bingoSchedule, cardOf, CARDS, isBingo, isCard, linesDone, 
 import { getDb } from '@/lib/db';
 import { decimal, raceTime } from '@/lib/format';
 import { voidDraws } from '@/lib/keno';
+import { applyAutomaticTestPicks } from '@/lib/test-mode';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ card?: string }> };
 
@@ -22,8 +23,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function BingoDrawPage({ params, searchParams }: Props) {
   const { id } = await params;
   // Draws that have not finished are treated as missing, so results can't be read early.
-  if (!isBingoId(id) || bingoSchedule(Number(id)).settlesAt > Date.now()) notFound();
+  const now = Date.now();
+  if (!isBingoId(id) || bingoSchedule(Number(id)).settlesAt > now) notFound();
   const db = await getDb();
+  await applyAutomaticTestPicks(db, now);
   const draw = await getBingo(db, Number(id));
   const cancelled = (await voidDraws(db, [draw.id])).has(draw.id);
   const asked = Number((await searchParams).card);
@@ -60,7 +63,7 @@ export default async function BingoDrawPage({ params, searchParams }: Props) {
       {draw.test ? (
         <section className="panel test-mark">
           <h2>Test result</h2>
-          <p>The admin chose this result in test mode, on a test copy of the site. It is not random.</p>
+          <p>The system picked the least-staked numbers in test mode. Ties were chosen at random.</p>
         </section>
       ) : (
         <section className="panel">

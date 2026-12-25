@@ -6,6 +6,7 @@ import { BET_TYPE, decimal, raceTime } from '@/lib/format';
 import { oddsFor } from '@/lib/payout';
 import { lastFinished, schedulesOf } from '@/lib/schedule';
 import { numberOf, raceName, SIZE, SPORTS, type BetType, type Selection, type Sport } from '@/lib/sports';
+import { applyAutomaticTestPicks } from '@/lib/test-mode';
 import { ResultTabs } from './ResultTabs';
 import { Trap, TrapList } from './Trap';
 
@@ -19,7 +20,9 @@ function winningBet(type: BetType, [first, second, third]: number[]): Selection 
 export async function RaceResults({ sport }: { sport: Sport }) {
   await connection();
   const db = await getDb();
-  const latest = await lastFinished(db, sport, Date.now());
+  const now = Date.now();
+  await applyAutomaticTestPicks(db, now);
+  const latest = await lastFinished(db, sport, now);
   const ids = Array.from({ length: 20 }, (_, i) => latest - i);
   const races = await getRaces(db, ids);
   const voids = await voidRaces(db, ids);

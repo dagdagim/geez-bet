@@ -7,13 +7,16 @@ import { getDb } from '@/lib/db';
 import { raceTime } from '@/lib/format';
 import { getDraws, voidDraws } from '@/lib/keno';
 import { drawNumber, drawSchedule, lastDrawn } from '@/lib/keno-rules';
+import { applyAutomaticTestPicks } from '@/lib/test-mode';
 
 export const metadata: Metadata = { title: 'Keno results' };
 
 export default async function KenoResultsPage() {
   await connection();
   const db = await getDb();
-  const latest = lastDrawn(Date.now());
+  const now = Date.now();
+  await applyAutomaticTestPicks(db, now);
+  const latest = lastDrawn(now);
   const ids = Array.from({ length: 20 }, (_, i) => latest - i);
   const draws = await getDraws(db, ids);
   const voids = await voidDraws(db, ids);

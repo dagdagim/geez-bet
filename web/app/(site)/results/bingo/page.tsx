@@ -8,13 +8,16 @@ import { bingoNumber, bingoSchedule, lastBingo } from '@/lib/bingo-rules';
 import { getDb } from '@/lib/db';
 import { raceTime } from '@/lib/format';
 import { voidDraws } from '@/lib/keno';
+import { applyAutomaticTestPicks } from '@/lib/test-mode';
 
 export const metadata: Metadata = { title: 'Bingo results' };
 
 export default async function BingoResultsPage() {
   await connection();
   const db = await getDb();
-  const latest = lastBingo(Date.now());
+  const now = Date.now();
+  await applyAutomaticTestPicks(db, now);
+  const latest = lastBingo(now);
   const ids = Array.from({ length: 20 }, (_, i) => latest - i);
   const draws = await getBingos(db, ids);
   const voids = await voidDraws(db, ids);

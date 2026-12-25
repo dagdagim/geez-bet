@@ -84,8 +84,22 @@ the key only once they have agreed in writing, or change `lib/sms.ts` to a compa
 
 Taking cash bets needs a gambling licence in most countries.
 
-Nobody can pick a winner or see one early, admins included. The draw is fixed before betting opens and its fingerprint
-is shown to players, so the result can be checked afterwards.
+In live operation nobody can pick a winner or see one early, admins included. The draw is fixed before betting opens and
+its fingerprint is shown to players, so the result can be checked afterwards.
+
+## Test mode
+
+Test mode is off by default and is available only on a local copy started with `GEEZ_TEST_MODE=1` and a database on the
+same computer. It is never available on Vercel or against a remote database. Only admins can open the Test page; player
+and cashier accounts cannot see or use it.
+
+When it is on, an event's first ticket marks it as a test event only if that ticket is sold while test mode is on and no
+earlier ticket exists. Once betting closes, the system automatically chooses the outcome with the least money staked on it;
+outcomes with no bets count as zero, and ties are chosen at random. A race bet's stake counts toward each runner named in
+it; Spin bets count toward every covered pocket, and Keno/Bingo stakes count toward each selected number or card square.
+The result and each test pick are marked and written to the admin log. Test events stay test events through their result;
+turning the switch off stops new test events and prevents further ticket sales on pending test events until test mode is
+on again.
 
 ## Buying credits
 
@@ -138,6 +152,7 @@ A ticket's number is random. It can be paid only once, and only by the player wh
 | `SMSHUB_KEY` | None | Key for SMS codes when joining. Without it, joining takes no phone number. See Accounts. |
 | `CAMERA_PORT` | `3443` | Port of the HTTPS address that `npm run phone` opens. |
 | `RACE_SECRET` | Made on first run | Decides every race. Anyone who has it can work out future results. |
+| `GEEZ_TEST_MODE` | None | Set to `1` only on a local test copy to make the Test page available. |
 
 Use HTTPS in production: the sign-in cookie is not sent without it. Back up the database: the balances are in there.
 

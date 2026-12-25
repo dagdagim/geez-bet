@@ -9,6 +9,7 @@ import { getDraw, voidDraws } from '@/lib/keno';
 import { drawNumber, drawSchedule } from '@/lib/keno-rules';
 import { isSpin } from '@/lib/spin-rules';
 import { isBingo } from '@/lib/bingo-rules';
+import { applyAutomaticTestPicks } from '@/lib/test-mode';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -22,8 +23,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function DrawPage({ params }: Props) {
   const { id } = await params;
   // Draws that have not finished are treated as missing, so results can't be read early.
-  if (!isDrawId(id) || drawSchedule(Number(id)).settlesAt > Date.now()) notFound();
+  const now = Date.now();
+  if (!isDrawId(id) || drawSchedule(Number(id)).settlesAt > now) notFound();
   const db = await getDb();
+  await applyAutomaticTestPicks(db, now);
   const draw = await getDraw(db, Number(id));
   const cancelled = (await voidDraws(db, [draw.id])).has(draw.id);
   return (
@@ -40,7 +43,7 @@ export default async function DrawPage({ params }: Props) {
       {draw.test ? (
         <section className="panel test-mark">
           <h2>Test result</h2>
-          <p>The admin chose this result in test mode, on a test copy of the site. It is not random.</p>
+          <p>The system picked the least-staked numbers in test mode. Ties were chosen at random.</p>
         </section>
       ) : (
         <section className="panel">

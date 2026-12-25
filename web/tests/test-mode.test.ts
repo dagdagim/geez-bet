@@ -1,23 +1,61 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { setAccess } from '../lib/admin.ts';
 import { createUser } from '../lib/accounts.ts';
-import { getRace, listBets, settleBets } from '../lib/betting.ts';
-import { getBingo } from '../lib/bingo.ts';
-import { cardOf } from '../lib/bingo-rules.ts';
-import { askFor } from '../lib/game-access.ts';
-import { getDraw } from '../lib/keno.ts';
-import { buildRoom, buildSpin } from '../lib/room.ts';
+import { getBingo, keepBingo } from '../lib/bingo.ts';
+import { bingoIdAt, bingoSchedule, cardOf } from '../lib/bingo-rules.ts';
+import { getRace } from '../lib/betting.ts';
+import { getDraw, keepDraw } from '../lib/keno.ts';
+import { drawIdAt, drawSchedule } from '../lib/keno-rules.ts';
+import { buildRoom } from '../lib/room.ts';
 import { raceIdAt, scheduleOf } from '../lib/schedule.ts';
-import { getSpin } from '../lib/spin.ts';
+import { getSpin, keepSpin } from '../lib/spin.ts';
 import { spinIdAt, spinSchedule } from '../lib/spin-rules.ts';
 import {
-  chooseBingo, chooseKeno, chooseRace, chooseSpin, listTestPicks, raceTarget, setTestMode, testModeLock, testModeOn,
+  applyAutomaticTestPicks, listTestPicks, pickLeastStaked, setTestMode, testModeLock, testModeOn,
 } from '../lib/test-mode.ts';
-import { findTicket, sellSpin } from '../lib/tickets.ts';
-import { placeBet, testDatabase } from './helpers.ts';
+import { registerTestEvent } from '../lib/test-mode-state.ts';
+import { sellTicket } from '../lib/tickets.ts';
+import { testDatabase } from './helpers.ts';
 
 const OPEN = { GEEZ_TEST_MODE: '1', DATABASE_URL: 'postgres://me:pw@localhost:5432/greyhouse' };
+type Environment = { GEEZ_TEST_MODE?: string; DATABASE_URL?: string; VERCEL?: string };
+
+async function withTestEnvironment<T>(work: () => Promise<T>) {
+  const env = process.env as Environment;
+  const before = { GEEZ_TEST_MODE: env.GEEZ_TEST_MODE, DATABASE_URL: env.DATABASE_URL, VERCEL: env.VERCEL };
+  env.GEEZ_TEST_MODE = OPEN.GEEZ_TEST_MODE;
+  env.DATABASE_URL = OPEN.DATABASE_URL;
+  delete env.VERCEL;
+  try {
+    return await work();
+  } finally {
+    for (const key of Object.keys(before) as (keyof Environment)[]) {
+      if (before[key] === undefined) delete env[key];
+      else env[key] = before[key];
+    }
+  }
+}
+
+async function setup() {
+  const db = await testDatabase();
+  const now = Date.now();
+  const shop = (await createUser(db, 'Test_Shop', 'correct horse', now))!;
+  const admin = { id: (await createUser(db, 'Boss', 'correct horse', now))!, name: 'Boss' };
+  return { db, shop, admin };
+}
+
+async function openRace(db: Awaited<ReturnType<typeof testDatabase>>, now: number) {
+  let id = (await raceIdAt(db, 'dogs', now))!;
+  let schedule = await scheduleOf(db, id);
+  if (now >= schedule.closesAt) {
+    id++;
+    schedule = await scheduleOf(db, id);
+    now = schedule.opensAt + 1000;
+  } else {
+    now = Math.max(now, schedule.opensAt + 1000);
+  }
+  return { id, schedule, now };
+}
 
 test('test mode stays locked on the live site, without the flag, and with a database elsewhere', () => {
   assert.equal(testModeLock(OPEN), null);
@@ -30,29 +68,17 @@ test('test mode stays locked on the live site, without the flag, and with a data
   assert.match(testModeLock({ ...OPEN, DATABASE_URL: '' })!, /on this computer/);
 });
 
-async function setup() {
-  const db = await testDatabase();
-  const now = Date.now();
-  const shop = (await createUser(db, 'Test_Shop', 'correct horse', now))!;
-  const admin = { id: (await createUser(db, 'Boss', 'correct horse', now))!, name: 'Boss' };
-  return { db, shop, admin };
-}
-
 test('test mode is off until an admin turns it on, and a shut lock keeps it off', async () => {
   const { db, admin } = await setup();
   const now = Date.now();
   const LIVE = { ...OPEN, VERCEL: '1' };
   assert.equal(await testModeOn(db, OPEN), false);
-  await assert.rejects(() => chooseSpin(db, admin, now, 17, OPEN), /Turn test mode on first/);
   await assert.rejects(() => setTestMode(db, admin, now, true, LIVE), /live site/);
 
   await setTestMode(db, admin, now, true, OPEN);
   assert.equal(await testModeOn(db, OPEN), true);
-  // The same database on the live site: still off, and nothing can be chosen.
   assert.equal(await testModeOn(db, LIVE), false);
-  await assert.rejects(() => chooseSpin(db, admin, now, 17, LIVE), /live site/);
-  await assert.rejects(() => chooseSpin(db, admin, now, 17, {}), /GEEZ_TEST_MODE/);
-  assert.deepEqual(await listTestPicks(db), []);
+  await assert.rejects(() => setTestMode(db, admin, now, false, LIVE), /live site/);
 
   await setTestMode(db, admin, now, false, OPEN);
   assert.equal(await testModeOn(db, OPEN), false);
@@ -60,80 +86,125 @@ test('test mode is off until an admin turns it on, and a shut lock keeps it off'
   assert.deepEqual(log, ['Boss: TEST MODE: turned on.', 'Boss: TEST MODE: turned off.']);
 });
 
-test('a chosen spin is the result, and its tickets, room and log say TEST', async () => {
-  const { db, shop, admin } = await setup();
-  const id = spinIdAt(Date.now());
-  const times = spinSchedule(id);
-  const now = times.opensAt + 1000;
-  await askFor(db, shop, ['spin'], now);
-  await setAccess(db, admin, now, shop, 'spin', true, true);
-  await setTestMode(db, admin, now, true, OPEN);
-
-  const number = ((await getSpin(db, id)).number + 1) % 37; // not what it would have been
-  assert.match(await chooseSpin(db, admin, now, number, OPEN), new RegExp(`will end with the ball on ${number}`));
-  assert.equal((await getSpin(db, id)).number, number);
-  assert.equal((await buildSpin(db, null, now)).test, true);
-
-  const ticket = await sellSpin(db, shop, id, [{ spot: `N${number}`, stake: 1000 }], now);
-  assert.equal(ticket.test, true);
-  await settleBets(db, times.settlesAt);
-  const [bet] = await listBets(db, shop);
-  assert.equal(bet.status, 'WON');
-  assert.equal(bet.paid, 36_000);
-  assert.equal((await findTicket(db, shop, ticket.code, times.settlesAt)).test, true);
-  // Once a ticket is sold on it, the next choice is for the spin after.
-  await chooseSpin(db, admin, now, 5, OPEN);
-  assert.equal((await getSpin(db, id)).number, number);
-  assert.equal((await getSpin(db, id + 1)).number, 5);
-
-  const picks = await listTestPicks(db);
-  assert.deepEqual(picks.map((pick) => [pick.kind, pick.id, pick.admin]), [['draw', id + 1, 'Boss'], ['draw', id, 'Boss']]);
-  assert.match(picks[1].chosen, new RegExp(`^Spin \\d+: the ball on ${number}$`));
-  const log = await db.all("SELECT action FROM admin_log WHERE action LIKE 'TEST MODE: Spin%'");
-  assert.equal(log.length, 2);
+test('the system picks randomly among outcomes tied for the lowest stake, including zero', () => {
+  const tied = pickLeastStaked([1, 2, 3], new Map([[1, 50], [2, 0], [3, 0]]), 1, () => 0);
+  assert.deepEqual(tied, [3]);
+  const zeroes = pickLeastStaked([1, 2, 3], new Map([[1, 50]]), 2, () => 0);
+  assert.deepEqual(new Set(zeroes), new Set([2, 3]));
+  assert.throws(() => pickLeastStaked([1], new Map(), 2), RangeError);
 });
 
-test('chosen runners finish first and second, the rest keep their order, and bets are paid on it', async () => {
+test('race results are picked after betting closes, marked as test, and logged; test events reject sales when mode is off', async () =>
+  withTestEnvironment(async () => {
+    const { db, shop, admin } = await setup();
+    const now = Date.now();
+    const { id, schedule, now: saleAt } = await openRace(db, now);
+    const race = await getRace(db, id);
+    const winner = race.runners[0].trap;
+    const lines = race.runners.filter((runner) => runner.trap !== winner)
+      .map((runner) => ({ type: 'WIN' as const, first: runner.trap, second: null, stake: 1000 }));
+    await setTestMode(db, admin, saleAt, true, OPEN);
+
+    const ticket = await sellTicket(db, shop, id, lines, saleAt);
+    assert.equal(ticket.test, true);
+    const before = (await getRace(db, id)).result.order;
+    await applyAutomaticTestPicks(db, schedule.startsAt - 1, OPEN);
+    assert.deepEqual((await getRace(db, id)).result.order, before);
+    assert.deepEqual(await listTestPicks(db), []);
+
+    await setTestMode(db, admin, saleAt + 1, false, OPEN);
+    await assert.rejects(() => sellTicket(db, shop, id, lines, saleAt + 2), /Test mode is off/);
+    await applyAutomaticTestPicks(db, schedule.startsAt, OPEN);
+
+    const result = await getRace(db, id);
+    assert.equal(result.result.order[0], winner);
+    assert.equal(result.test, true);
+    assert.equal((await buildRoom(db, 'dogs', null, schedule.startsAt))!.test, true);
+    const [pick] = await listTestPicks(db);
+    assert.equal(pick.admin, 'System');
+    assert.match(pick.chosen, new RegExp(`${winner}`));
+    const log = await db.all("SELECT action FROM admin_log WHERE admin = 'System'");
+    assert.equal(log.length, 1);
+    assert.match(String(log[0].action), /automatically picked/);
+  }));
+
+test('only events whose first ticket was sold in test mode get automatic results', async () =>
+  withTestEnvironment(async () => {
+    const { db, shop, admin } = await setup();
+    const { id, schedule, now } = await openRace(db, Date.now());
+    const race = await getRace(db, id);
+    const line = { type: 'WIN' as const, first: race.runners[0].trap, second: null, stake: 1000 };
+    const ordinary = await sellTicket(db, shop, id, [line], now);
+    await setTestMode(db, admin, now, true, OPEN);
+    const alsoOrdinary = await sellTicket(db, shop, id, [line], now + 1);
+    const before = (await getRace(db, id)).result.order;
+
+    assert.equal(ordinary.test, false);
+    assert.equal(alsoOrdinary.test, false);
+    await applyAutomaticTestPicks(db, schedule.startsAt, OPEN);
+    assert.deepEqual((await getRace(db, id)).result.order, before);
+    assert.deepEqual(await listTestPicks(db), []);
+  }));
+
+test('Keno, Spin and Bingo choose their least-staked numbers and log each result', async () => {
   const { db, shop, admin } = await setup();
-  const id = (await raceIdAt(db, 'dogs', Date.now()))!;
-  const times = await scheduleOf(db, id);
-  const now = times.opensAt + 1000;
-  await setTestMode(db, admin, now, true, OPEN);
-  const before = (await getRace(db, id)).result.order;
-  const [first, second] = before.toReversed(); // the last two finish first
-  assert.equal((await raceTarget(db, 'dogs', now))!.id, id);
-
-  await chooseRace(db, admin, now, 'dogs', first, second, OPEN);
-  const race = await getRace(db, id);
-  assert.deepEqual(race.result.order, [first, second, ...before.filter((t) => t !== first && t !== second)]);
-  assert.equal(race.hash, (await getRace(db, id)).hash);
-  assert.equal(race.test, true);
-  assert.equal((await buildRoom(db, 'dogs', null, now))!.test, true);
-  await assert.rejects(() => chooseRace(db, admin, now, 'dogs', first, first, OPEN), /Pick runners/);
-
-  const ticket = await placeBet(db, shop, id, { type: 'EXACTA', first, second }, 1000, now);
-  assert.equal(ticket.test, true);
-  await settleBets(db, times.settlesAt);
-  assert.equal((await listBets(db, shop))[0].status, 'WON');
-  assert.equal((await raceTarget(db, 'dogs', now))!.id, id + 1); // sold on, so the next race
-});
-
-test('chosen Keno numbers and a chosen Bingo card come out first', async () => {
-  const { db, admin } = await setup();
   const now = Date.now();
   await setTestMode(db, admin, now, true, OPEN);
-  const kenoMessage = await chooseKeno(db, admin, now, '7, 23 60', OPEN);
-  const drawId = Number((await listTestPicks(db))[0].id);
-  const draw = await getDraw(db, drawId);
-  assert.deepEqual(draw.numbers.slice(0, 3), [7, 23, 60]);
-  assert.equal(new Set(draw.numbers).size, 20);
-  assert.match(kenoMessage, /numbers 7, 23, 60 drawn/);
-  await assert.rejects(() => chooseKeno(db, admin, now, '81', OPEN), /1 to 80/);
 
-  await chooseBingo(db, admin, now, 57, OPEN);
-  const bingo = await getBingo(db, Number((await listTestPicks(db))[0].id));
-  const top = cardOf(57).slice(0, 5).filter((n) => n > 0);
-  assert.deepEqual(bingo.numbers.slice(0, top.length), top);
-  assert.equal(new Set(bingo.numbers).size, 35);
+  const kenoId = drawIdAt(now);
+  const kenoAt = drawSchedule(kenoId).opensAt + 1000;
+  await keepDraw(db, await getDraw(db, kenoId));
+  await registerTestEvent(db, 'draw', kenoId, OPEN);
+  await db.run(
+    `INSERT INTO bets (user_id, draw_id, type, picks, stake, odds, placed_at)
+     VALUES ($1, $2, 'KENO', $3, $4, $5, $6)`,
+    shop, kenoId, [1], 1000, 100, kenoAt,
+  );
+
+  const spinId = spinIdAt(now);
+  const spinAt = spinSchedule(spinId).opensAt + 1000;
+  await keepSpin(db, await getSpin(db, spinId));
+  await registerTestEvent(db, 'draw', spinId, OPEN);
+  await db.run(
+    `INSERT INTO bets (user_id, draw_id, type, picks, stake, odds, placed_at)
+     VALUES ($1, $2, 'SPIN', $3, $4, $5, $6)`,
+    shop, spinId, [0], 1000, 3600, spinAt,
+  );
+
+  const bingoId = bingoIdAt(now);
+  const bingoAt = bingoSchedule(bingoId).opensAt + 1000;
+  const card = 57;
+  const cardNumbers = cardOf(card).filter((number) => number > 0);
+  await keepBingo(db, await getBingo(db, bingoId));
+  await registerTestEvent(db, 'draw', bingoId, OPEN);
+  await db.run(
+    `INSERT INTO bets (user_id, draw_id, type, picks, stake, odds, placed_at)
+     VALUES ($1, $2, 'BINGO', $3, $4, $5, $6)`,
+    shop, bingoId, [card, ...cardOf(card)], 1000, 100, bingoAt,
+  );
+
+  await applyAutomaticTestPicks(
+    db,
+    Math.max(drawSchedule(kenoId).startsAt, spinSchedule(spinId).startsAt, bingoSchedule(bingoId).startsAt),
+    OPEN,
+  );
+
+  const keno = await getDraw(db, kenoId);
+  assert.equal(keno.numbers.length, 20);
+  assert.ok(!keno.numbers.includes(1));
+  assert.equal(keno.test, true);
+
+  const spin = await getSpin(db, spinId);
+  assert.notEqual(spin.number, 0);
+  assert.equal(spin.test, true);
+
+  const bingo = await getBingo(db, bingoId);
+  assert.equal(bingo.numbers.length, 35);
+  assert.ok(bingo.numbers.every((number) => !cardNumbers.includes(number)));
   assert.equal(bingo.test, true);
+
+  const picks = await listTestPicks(db);
+  assert.equal(picks.length, 3);
+  assert.ok(picks.every((pick) => pick.admin === 'System'));
+  assert.equal((await db.all("SELECT id FROM admin_log WHERE admin = 'System'")).length, 3);
 });

@@ -207,7 +207,7 @@ export function RaceRoom({ room, signedIn, onSold, rights, intro }: Props) {
           <Racecard key={room.id} room={room} open={open} picked={lines} onPick={onSold && pick} />
           {!onSold && <PairOdds room={room} />}
           {room.test
-            ? <p className="fingerprint test-mark">TEST: the admin chose this result in test mode. It is not random.</p>
+            ? <p className="fingerprint test-mark">TEST: the system picked the lowest-stake runner. Ties were random.</p>
             : <p className="fingerprint">Result fingerprint (SHA-256), set before betting opened: {room.hash}</p>}
         </div>
 

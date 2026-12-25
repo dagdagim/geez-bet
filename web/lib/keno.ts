@@ -11,7 +11,7 @@ export type Draw = {
   /** What each bet pays. See payTable. */
   pays: number[][];
   seed: string;
-  /** Set when an admin chose the result in test mode, on a copy of the site that is not the live one. */
+  /** Set when the system picked the result in test mode, on a copy of the site that is not the live one. */
   test?: boolean;
   /** SHA-256 of the seed. Shown before the draw; the seed is shown once it is over. */
   hash: string;

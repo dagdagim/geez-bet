@@ -31,7 +31,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <main className="page">
           {(await testModeOn(db)) && (
             <p className="notice test-banner" role="status">
-              TEST MODE is on. Results you choose on the Test page are not random. <Link href="/admin/test">Test page</Link>
+              TEST MODE is on. Test-event results are picked automatically by stake. <Link href="/admin/test">Test page</Link>
             </p>
           )}
           {children}

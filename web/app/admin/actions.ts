@@ -15,7 +15,7 @@ import { parseStake } from '@/lib/format';
 import { requireAdmin } from '@/lib/session';
 import { ALL_SPORTS, SPORTS, type Sport } from '@/lib/sports';
 import { closeDeposit, closeRequest, connectBot, removeBot, sendTest } from '@/lib/telegram';
-import { chooseBingo, chooseKeno, chooseRace, chooseSpin, setTestMode } from '@/lib/test-mode';
+import { setTestMode } from '@/lib/test-mode';
 
 type Admin = { id: number; name: string };
 
@@ -242,22 +242,4 @@ export async function refundBet(_: FormState, form: FormData) {
 
 export async function switchTestMode(_: FormState, form: FormData) {
   return run((db, admin, now) => setTestMode(db, admin, now, text(form, 'on') === 'yes'));
-}
-
-export async function testRace(_: FormState, form: FormData) {
-  const second = number(form, 'second');
-  return run((db, admin, now) =>
-    chooseRace(db, admin, now, sportIn(form), number(form, 'first'), Number.isInteger(second) ? second : null));
-}
-
-export async function testKeno(_: FormState, form: FormData) {
-  return run((db, admin, now) => chooseKeno(db, admin, now, text(form, 'numbers')));
-}
-
-export async function testSpin(_: FormState, form: FormData) {
-  return run((db, admin, now) => chooseSpin(db, admin, now, number(form, 'number')));
-}
-
-export async function testBingo(_: FormState, form: FormData) {
-  return run((db, admin, now) => chooseBingo(db, admin, now, number(form, 'card')));
 }

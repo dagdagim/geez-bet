@@ -1,55 +1,21 @@
-// Test mode: the admin chooses who wins the next race or draw, so tickets, results, payouts and reports can be checked
-// from start to end. Only for a copy of the site on the tester's own computer: it never works on the live site, and never
-// with a database anywhere else, because there every ticket is real money and one result is every shop's result.
-//
-// A chosen result is kept as the race or draw itself, before any ticket is on it, so everything after it works as
-// usual. Each one is written to test_picks, so tickets and results on it say TEST, and to the admin log.
+// Test mode picks the lowest-stake outcomes only for events explicitly marked when test tickets are sold.
+import { randomInt } from 'node:crypto';
 import type { Db, Queries } from './db.ts';
 import { act, AdminError } from './admin.ts';
-import { getRace } from './betting.ts';
-import { cardOf, bingoIdAt, bingoNumber, bingoSchedule, CARDS, DRAWN as BINGO_DRAWN } from './bingo-rules.ts';
-import { getBingo } from './bingo.ts';
-import { getDraw } from './keno.ts';
-import { drawIdAt, drawNumber, drawSchedule, DRAWN as KENO_DRAWN, MAX_PICKS, NUMBERS } from './keno-rules.ts';
-import type { Race, Schedule } from './racing.ts';
-import { raceIdAt, scheduleOf } from './schedule.ts';
-import { getSpin } from './spin.ts';
-import { spinIdAt, spinNumber, spinSchedule } from './spin-rules.ts';
-import { numberOf, raceName, SPORTS, type Sport } from './sports.ts';
-import type { Kind } from './test-picks.ts';
+import { bingoSchedule, cardOf, DRAWN as BINGO_DRAWN, isBingo } from './bingo-rules.ts';
+import { drawSchedule, DRAWN as KENO_DRAWN, NUMBERS } from './keno-rules.ts';
+import type { Race } from './racing.ts';
+import { numberOf, raceName } from './sports.ts';
+import { scheduleOf } from './schedule.ts';
+import { isSpin, spinSchedule } from './spin-rules.ts';
+import { testModeLock, testModeOn, type TestModeEnv } from './test-mode-state.ts';
+import { listTestPicks, type Kind, type TestPick } from './test-picks.ts';
 
-export { listTestPicks, testIds, type Kind, type TestPick } from './test-picks.ts';
-
-type Env = Record<string, string | undefined>;
-const HERE = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-
-/** Why test mode can't be used on this server, or null if it can. All three locks must be open. */
-export function testModeLock(env: Env = process.env): string | null {
-  if (env.VERCEL) return 'Test mode never works on the live site.';
-  if (env.GEEZ_TEST_MODE !== '1') return 'Test mode works only on a copy started with GEEZ_TEST_MODE=1.';
-  let host = '';
-  try {
-    host = new URL(env.DATABASE_URL ?? '').hostname;
-  } catch {}
-  if (!HERE.has(host)) return 'Test mode works only with a database on this computer, never the live one.';
-  return null;
-}
-
-/** Whether the switch is on. Off until an admin turns it on, and always off where the locks are shut. */
-export async function testModeOn(db: Queries, env: Env = process.env) {
-  if (testModeLock(env)) return false;
-  return (await db.get("SELECT value FROM settings WHERE key = 'test_mode'"))?.value === 'on';
-}
+export { listTestPicks, type Kind, type TestPick, testModeLock, testModeOn };
 
 type Admin = { id: number; name: string };
 
-async function mustBeOn(db: Queries, env: Env) {
-  const lock = testModeLock(env);
-  if (lock) throw new AdminError(lock);
-  if (!(await testModeOn(db, env))) throw new AdminError('Turn test mode on first.');
-}
-
-export async function setTestMode(db: Db, admin: Admin, now: number, on: boolean, env: Env = process.env) {
+export async function setTestMode(db: Db, admin: Admin, now: number, on: boolean, env: TestModeEnv = process.env) {
   const lock = testModeLock(env);
   if (lock) throw new AdminError(lock);
   return act(db, admin, now, async (db) => {
@@ -60,128 +26,124 @@ export async function setTestMode(db: Db, admin: Admin, now: number, on: boolean
   });
 }
 
-// ------------------------------------------------------------------ which race or draw
-
-export type Target = { id: number; name: string; schedule: Schedule };
-
-/** Leave time to sell a ticket on it after choosing. */
-const LEAST = 15_000;
-
-async function unsold(db: Queries, kind: Kind, id: number) {
-  return !(await db.get(`SELECT 1 FROM tickets WHERE ${kind}_id = $1 LIMIT 1`, id));
-}
-
-/** The race or draw open now if nothing is sold on it yet and betting stays open a while, or else the one after it. */
-async function nextOf(
-  db: Queries, kind: Kind, now: number, current: number, schedule: (id: number) => Schedule | Promise<Schedule>,
-  name: (id: number) => string,
+/** Picks the least-staked outcomes; ties, including zero-stake outcomes, are random. */
+export function pickLeastStaked(
+  outcomes: number[], stakes: Map<number, number>, count = 1, randomIndex: (max: number) => number = randomInt,
 ) {
-  const open = await schedule(current);
-  const id = now < open.closesAt - LEAST && (await unsold(db, kind, current)) ? current : current + 1;
-  return { id, name: name(id), schedule: await schedule(id) };
-}
-
-export async function raceTarget(db: Queries, sport: Sport, now: number): Promise<Target | null> {
-  const current = await raceIdAt(db, sport, now);
-  if (current === null) return null; // paused
-  return nextOf(db, 'race', now, current, (id) => scheduleOf(db, id), raceName);
-}
-export const kenoTarget = (db: Queries, now: number) =>
-  nextOf(db, 'draw', now, drawIdAt(now), drawSchedule, (id) => `Keno ${drawNumber(id)}`);
-export const spinTarget = (db: Queries, now: number) =>
-  nextOf(db, 'draw', now, spinIdAt(now), spinSchedule, (id) => `Spin ${spinNumber(id)}`);
-export const bingoTarget = (db: Queries, now: number) =>
-  nextOf(db, 'draw', now, bingoIdAt(now), bingoSchedule, (id) => `Bingo ${bingoNumber(id)}`);
-
-// ------------------------------------------------------------------ choosing
-
-/** Keeps the race or draw with the chosen result, before anything is sold on it, and writes it down. */
-async function keep(db: Queries, kind: Kind, target: Target, data: object, chosen: string, admin: Admin, now: number) {
-  if (now >= target.schedule.closesAt) throw new AdminError(`Betting on ${target.name} has closed. Try again.`);
-  if (!(await unsold(db, kind, target.id))) throw new AdminError(`${target.name} already has tickets. Try again.`);
-  const table = kind === 'race' ? 'races' : 'draws';
-  await db.run(
-    `INSERT INTO ${table} (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`,
-    target.id, JSON.stringify({ ...data, test: true }),
-  );
-  await db.run(
-    `INSERT INTO test_picks (kind, id, chosen, admin, at) VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (kind, id) DO UPDATE SET chosen = EXCLUDED.chosen, admin = EXCLUDED.admin, at = EXCLUDED.at`,
-    kind, target.id, `${target.name}: ${chosen}`, admin.name, now,
-  );
-  return `TEST MODE: ${target.name} will end with ${chosen}.`;
-}
-
-/** The chosen runners finish first and second, and the rest keep their places after them. */
-export function withWinners(race: Race, first: number, second: number | null): Race {
-  const traps = race.runners.map((r) => r.trap);
-  if (!traps.includes(first) || (second !== null && (!traps.includes(second) || second === first))) {
-    throw new AdminError('Pick runners from this race.');
+  if (!Number.isInteger(count) || count < 1 || count > outcomes.length) throw new RangeError('Pick count is out of range.');
+  const ranked = outcomes.map((outcome) => ({ outcome, stake: stakes.get(outcome) ?? 0 }));
+  const cutoff = ranked.toSorted((a, b) => a.stake - b.stake)[count - 1].stake;
+  const below = ranked.filter((item) => item.stake < cutoff).map((item) => item.outcome);
+  const tied = ranked.filter((item) => item.stake === cutoff).map((item) => item.outcome);
+  for (let i = tied.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    [tied[i], tied[j]] = [tied[j], tied[i]];
   }
-  const top = second === null ? [first] : [first, second];
-  const order = [...top, ...race.result.order.filter((trap) => !top.includes(trap))];
-  return { ...race, result: { ...race.result, order } };
+  return [...below, ...tied.slice(0, count - below.length)];
 }
 
-export async function chooseRace(
-  db: Db, admin: Admin, now: number, sport: Sport, first: number, second: number | null, env: Env = process.env,
-) {
-  await mustBeOn(db, env);
-  return act(db, admin, now, async (db) => {
-    const target = await raceTarget(db, sport, now);
-    if (!target) throw new AdminError(`${SPORTS[sport].title} racing is paused.`);
-    const race = withWinners(await getRace(db, target.id), first, second);
-    const label = (trap: number) => {
-      const runner = race.runners[trap - 1];
-      return `${numberOf(runner)} ${runner.name}`;
-    };
-    const chosen = second === null ? `${label(first)} first` : `${label(first)} first and ${label(second)} second`;
-    return keep(db, 'race', target, race, chosen, admin, now);
-  });
+function addStake(stakes: Map<number, number>, outcome: number, stake: number) {
+  stakes.set(outcome, (stakes.get(outcome) ?? 0) + stake);
 }
 
-/** The chosen numbers come out first, then the rest of the draw as it was. */
-export function withFirst(numbers: number[], chosen: number[], drawn: number) {
-  return [...chosen, ...numbers.filter((n) => !chosen.includes(n))].slice(0, drawn);
+function raceStakes(bets: Record<string, unknown>[]) {
+  const stakes = new Map<number, number>();
+  for (const bet of bets) {
+    const stake = Number(bet.stake);
+    const selected = new Set([bet.first, bet.second, bet.third].filter((n): n is number => typeof n === 'number').map(Number));
+    for (const trap of selected) addStake(stakes, trap, stake);
+  }
+  return stakes;
 }
 
-function numbersIn(text: string, most: number, highest: number, least = 1) {
-  const numbers = [...new Set((text.match(/\d+/g) ?? []).map(Number))];
-  if (numbers.length === 0) throw new AdminError('Type at least one number.');
-  if (numbers.length > most) throw new AdminError(`Type up to ${most} numbers.`);
-  if (numbers.some((n) => n < least || n > highest)) throw new AdminError(`Numbers go from ${least} to ${highest}.`);
-  return numbers;
+function numberStakes(bets: Record<string, unknown>[], bingo: boolean) {
+  const stakes = new Map<number, number>();
+  for (const bet of bets) {
+    const picks = bet.picks as number[];
+    const numbers = bingo ? cardOf(Number(picks[0])).filter((n) => n > 0) : picks;
+    for (const number of new Set(numbers)) addStake(stakes, number, Number(bet.stake));
+  }
+  return stakes;
 }
 
-export async function chooseKeno(db: Db, admin: Admin, now: number, text: string, env: Env = process.env) {
-  await mustBeOn(db, env);
-  const chosen = numbersIn(text, MAX_PICKS, NUMBERS);
-  return act(db, admin, now, async (db) => {
-    const target = await kenoTarget(db, now);
-    const draw = await getDraw(db, target.id);
-    const numbers = withFirst(draw.numbers, chosen, KENO_DRAWN);
-    return keep(db, 'draw', target, { ...draw, numbers }, `numbers ${chosen.join(', ')} drawn`, admin, now);
-  });
+async function savePick(db: Queries, kind: Kind, id: number, chosen: string, now: number) {
+  await db.run(
+    'INSERT INTO test_picks (kind, id, chosen, admin, at) VALUES ($1, $2, $3, $4, $5)',
+    kind, id, chosen, 'System', now,
+  );
+  await db.run(
+    'INSERT INTO admin_log (at, admin, action) VALUES ($1, $2, $3)',
+    now, 'System', `TEST MODE: automatically picked ${chosen}.`,
+  );
 }
 
-export async function chooseSpin(db: Db, admin: Admin, now: number, number: number, env: Env = process.env) {
-  await mustBeOn(db, env);
-  if (!Number.isInteger(number) || number < 0 || number > 36) throw new AdminError('Pick a number from 0 to 36.');
-  return act(db, admin, now, async (db) => {
-    const target = await spinTarget(db, now);
-    const spin = await getSpin(db, target.id);
-    return keep(db, 'draw', target, { ...spin, number }, `the ball on ${number}`, admin, now);
-  });
+async function pickRace(db: Queries, id: number, data: Record<string, unknown>, now: number) {
+  const race = data as Race;
+  const bets = await db.all("SELECT first, second, third, stake FROM bets WHERE race_id = $1 AND status <> 'VOID'", id);
+  const stakes = raceStakes(bets);
+  const winner = pickLeastStaked(race.runners.map((runner) => runner.trap), stakes)[0];
+  race.result.order = [winner, ...race.result.order.filter((trap) => trap !== winner)];
+  race.test = true;
+  const runner = race.runners.find((candidate) => candidate.trap === winner)!;
+  const chosen = `${raceName(id)}: ${numberOf(runner)} ${runner.name} (stake ${stakes.get(winner) ?? 0})`;
+  await db.run('UPDATE races SET data = $1 WHERE id = $2', JSON.stringify(race), id);
+  await savePick(db, 'race', id, chosen, now);
 }
 
-/** The card's top row comes out first, so it completes at least that line. */
-export async function chooseBingo(db: Db, admin: Admin, now: number, card: number, env: Env = process.env) {
-  await mustBeOn(db, env);
-  if (!Number.isInteger(card) || card < 1 || card > CARDS) throw new AdminError(`Pick a card from 1 to ${CARDS}.`);
-  return act(db, admin, now, async (db) => {
-    const target = await bingoTarget(db, now);
-    const draw = await getBingo(db, target.id);
-    const numbers = withFirst(draw.numbers, cardOf(card).slice(0, 5).filter((n) => n > 0), BINGO_DRAWN);
-    return keep(db, 'draw', target, { ...draw, numbers }, `card ${card} completing its top line`, admin, now);
+async function pickDraw(db: Queries, id: number, data: Record<string, unknown>, now: number) {
+  if (isSpin(id)) {
+    const bets = await db.all("SELECT picks, stake FROM bets WHERE draw_id = $1 AND status <> 'VOID'", id);
+    const stakes = numberStakes(bets, false);
+    const number = pickLeastStaked(Array.from({ length: 37 }, (_, n) => n), stakes)[0];
+    data.number = number;
+    data.test = true;
+    await db.run('UPDATE draws SET data = $1 WHERE id = $2', JSON.stringify(data), id);
+    await savePick(db, 'draw', id, `Spin ${id}: the ball on ${number} (stake ${stakes.get(number) ?? 0})`, now);
+    return;
+  }
+
+  const bingo = isBingo(id);
+  const betRows = await db.all("SELECT picks, stake FROM bets WHERE draw_id = $1 AND status <> 'VOID'", id);
+  const stakes = numberStakes(betRows, bingo);
+  const count = bingo ? BINGO_DRAWN : KENO_DRAWN;
+  const options = Array.from({ length: bingo ? 75 : NUMBERS }, (_, i) => i + 1);
+  const chosen = pickLeastStaked(options, stakes, count);
+  const numbers = data.numbers as number[];
+  data.numbers = [...chosen, ...numbers.filter((number) => !chosen.includes(number))].slice(0, count);
+  data.test = true;
+  await db.run('UPDATE draws SET data = $1 WHERE id = $2', JSON.stringify(data), id);
+  await savePick(
+    db, 'draw', id,
+    `${bingo ? `Bingo ${id}` : `Keno ${id}`}: numbers ${chosen.join(', ')}`,
+    now,
+  );
+}
+
+/**
+ * Fixes each marked event's result immediately before it can first be shown or settled. The event marker is written with
+ * the first test ticket, so ordinary shop events are never candidates, even if test mode is later switched off.
+ */
+export async function applyAutomaticTestPicks(db: Db, now: number, env: TestModeEnv = process.env) {
+  if (testModeLock(env)) return;
+  await db.transaction(async (tx) => {
+    const events = await tx.all(
+      `SELECT e.kind, e.id FROM test_events e
+       WHERE NOT EXISTS (SELECT 1 FROM test_picks p WHERE p.kind = e.kind AND p.id = e.id)
+       ORDER BY e.at, e.kind, e.id`,
+    );
+    for (const event of events) {
+      const kind = String(event.kind) as Kind;
+      const id = Number(event.id);
+      const table = kind === 'race' ? 'races' : 'draws';
+      const row = await tx.get(`SELECT data, void FROM ${table} WHERE id = $1`, id);
+      if (!row || row.void) continue;
+      const schedule = kind === 'race'
+        ? await scheduleOf(tx, id)
+        : isBingo(id) ? bingoSchedule(id) : isSpin(id) ? spinSchedule(id) : drawSchedule(id);
+      if (now < schedule.startsAt) continue;
+
+      if (kind === 'race') await pickRace(tx, id, JSON.parse(String(row.data)) as Race, now);
+      else await pickDraw(tx, id, JSON.parse(String(row.data)) as Record<string, unknown>, now);
+    }
   });
 }

@@ -157,7 +157,7 @@ test('dogs and horses run faster from the next race, and the admin sets their pa
   const db = await openDatabase(source);
   // As the site was before: no pace in the rules.
   await db.run("UPDATE programmes SET card = (card::jsonb - 'pace')::text");
-  await db.run('DELETE FROM steps WHERE id >= (SELECT max(id) - 1 FROM steps)');
+  await db.run('DELETE FROM steps WHERE id >= (SELECT max(id) - 2 FROM steps)');
   const now = Date.now();
   const ids = { dogs: (await raceIdAt(db, 'dogs', now))!, horses: (await raceIdAt(db, 'horses', now))! };
   const before = await scheduleOf(db, ids.horses);

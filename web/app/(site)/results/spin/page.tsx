@@ -7,13 +7,16 @@ import { raceTime } from '@/lib/format';
 import { voidDraws } from '@/lib/keno';
 import { getSpins } from '@/lib/spin';
 import { colourOf, lastSpun, spinNumber, spinSchedule } from '@/lib/spin-rules';
+import { applyAutomaticTestPicks } from '@/lib/test-mode';
 
 export const metadata: Metadata = { title: 'Spin results' };
 
 export default async function SpinResultsPage() {
   await connection();
   const db = await getDb();
-  const latest = lastSpun(Date.now());
+  const now = Date.now();
+  await applyAutomaticTestPicks(db, now);
+  const latest = lastSpun(now);
   const ids = Array.from({ length: 30 }, (_, i) => latest - i);
   const spins = await getSpins(db, ids);
   const voids = await voidDraws(db, ids);

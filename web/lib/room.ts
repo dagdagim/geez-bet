@@ -4,7 +4,7 @@ import {
 } from './betting.ts';
 import { getBingoRules, getBingos } from './bingo.ts';
 import { bingoIdAt, bingoNumber, bingoSchedule } from './bingo-rules.ts';
-import type { Queries } from './db.ts';
+import type { Db, Queries } from './db.ts';
 import { getHouse } from './house.ts';
 import { lowered as lower, offerRace, spinCuts } from './odds-cut.ts';
 import { getDraws, getKenoRules, voidDraws } from './keno.ts';
@@ -14,6 +14,7 @@ import { raceIdAt, rulesOf, scheduleOf } from './schedule.ts';
 import { getSpinRules, getSpins } from './spin.ts';
 import { GROUP_SPOTS, numbersOf, spinIdAt, spinNumber, spinOdds, spinSchedule, WHEEL, type Spot } from './spin-rules.ts';
 import { raceName, SPORTS, type Condition, type Sport } from './sports.ts';
+import { applyAutomaticTestPicks } from './test-mode.ts';
 
 export type PublicRunner = Omit<Runner, 'chance'>;
 export type Room = Schedule & {
@@ -28,7 +29,7 @@ export type Room = Schedule & {
   exacta: PairPrice[];
   trifecta?: number[];
   hash: string;
-  /** The admin chose the result in test mode. Never on the live site. */
+  /** The system picked the result in test mode. Never on the live site. */
   test: boolean;
   seconds: number;
   /** Running speed in percent. */
@@ -49,8 +50,9 @@ export type Room = Schedule & {
 
 /** Null while racing is paused. */
 export async function buildRoom(
-  db: Queries, sport: Sport, user: { id: number; balance: number } | null, now: number,
+  db: Db, sport: Sport, user: { id: number; balance: number } | null, now: number,
 ): Promise<Room | null> {
+  await applyAutomaticTestPicks(db, now);
   const id = await raceIdAt(db, sport, now);
   if (id === null) return null;
   const house = await getHouse(db);
@@ -102,7 +104,7 @@ export type KenoRoom = Schedule & {
   /** What each bet pays. See payTable in lib/keno-rules.ts. */
   pays: number[][];
   hash: string;
-  /** The admin chose the result in test mode. Never on the live site. */
+  /** The system picked the result in test mode. Never on the live site. */
   test: boolean;
   /** In the order they come out. Null until the draw starts. */
   result: number[] | null;
@@ -118,7 +120,8 @@ export type KenoRoom = Schedule & {
   lastBets: KenoBet[];
 };
 
-export async function buildKeno(db: Queries, user: { id: number; balance: number } | null, now: number): Promise<KenoRoom> {
+export async function buildKeno(db: Db, user: { id: number; balance: number } | null, now: number): Promise<KenoRoom> {
+  await applyAutomaticTestPicks(db, now);
   const id = drawIdAt(now);
   const house = await getHouse(db);
   const rules = await getKenoRules(db);
@@ -154,7 +157,7 @@ export type SpinRoom = Schedule & {
   id: number;
   number: number;
   hash: string;
-  /** The admin chose the result in test mode. Never on the live site. */
+  /** The system picked the result in test mode. Never on the live site. */
   test: boolean;
   /** Where the ball stops. Null until the spin starts. */
   result: number | null;
@@ -188,7 +191,8 @@ async function loweredSpots(db: Queries, spinId: number, shopId: number | null, 
 /** Spins shown on the page, with the latest results. */
 const SPINS_BEFORE = 12;
 
-export async function buildSpin(db: Queries, user: { id: number; balance: number } | null, now: number): Promise<SpinRoom> {
+export async function buildSpin(db: Db, user: { id: number; balance: number } | null, now: number): Promise<SpinRoom> {
+  await applyAutomaticTestPicks(db, now);
   const id = spinIdAt(now);
   const house = await getHouse(db);
   const rules = await getSpinRules(db);
@@ -223,7 +227,7 @@ export type BingoRoom = Schedule & {
   /** What a card pays by lines completed. See bingoPays in lib/bingo-rules.ts. */
   pays: number[];
   hash: string;
-  /** The admin chose the result in test mode. Never on the live site. */
+  /** The system picked the result in test mode. Never on the live site. */
   test: boolean;
   /** The balls in the order they come out. Null until the draw starts. */
   result: number[] | null;
@@ -239,7 +243,8 @@ export type BingoRoom = Schedule & {
   lastBets: BingoBet[];
 };
 
-export async function buildBingo(db: Queries, user: { id: number; balance: number } | null, now: number): Promise<BingoRoom> {
+export async function buildBingo(db: Db, user: { id: number; balance: number } | null, now: number): Promise<BingoRoom> {
+  await applyAutomaticTestPicks(db, now);
   const id = bingoIdAt(now);
   const house = await getHouse(db);
   const rules = await getBingoRules(db);

@@ -138,7 +138,7 @@ export function KenoTable({ room, signedIn, onSold, intro, rights }: Props) {
           </section>
           <KenoPays pays={room.pays} />
           {room.test
-            ? <p className="fingerprint test-mark">TEST: the admin chose this result in test mode. It is not random.</p>
+            ? <p className="fingerprint test-mark">TEST: the system picked the least-staked numbers. Ties were random.</p>
             : <p className="fingerprint">Result fingerprint (SHA-256), set before betting opened: {room.hash}</p>}
         </div>
         <aside className="room-side" ref={side}>

@@ -7,6 +7,7 @@ import { raceTime } from '@/lib/format';
 import { voidDraws } from '@/lib/keno';
 import { getSpin } from '@/lib/spin';
 import { colourOf, isSpin, spinNumber, spinSchedule } from '@/lib/spin-rules';
+import { applyAutomaticTestPicks } from '@/lib/test-mode';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -20,8 +21,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function SpinPage({ params }: Props) {
   const { id } = await params;
   // Spins that have not finished are treated as missing, so results can't be read early.
-  if (!isSpinId(id) || spinSchedule(Number(id)).settlesAt > Date.now()) notFound();
+  const now = Date.now();
+  if (!isSpinId(id) || spinSchedule(Number(id)).settlesAt > now) notFound();
   const db = await getDb();
+  await applyAutomaticTestPicks(db, now);
   const spin = await getSpin(db, Number(id));
   const cancelled = (await voidDraws(db, [spin.id])).has(spin.id);
   const colour = colourOf(spin.number);
@@ -43,7 +46,7 @@ export default async function SpinPage({ params }: Props) {
       {spin.test ? (
         <section className="panel test-mark">
           <h2>Test result</h2>
-          <p>The admin chose this result in test mode, on a test copy of the site. It is not random.</p>
+          <p>The system picked the least-staked number in test mode. Ties were chosen at random.</p>
         </section>
       ) : (
         <section className="panel">

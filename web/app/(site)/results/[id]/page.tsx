@@ -9,6 +9,7 @@ import { BET_TYPE, decimal, raceTime } from '@/lib/format';
 import { oddsFor } from '@/lib/payout';
 import { rulesOf, scheduleOf } from '@/lib/schedule';
 import { numberOf, raceName, SIZE, sportOf, SPORTS } from '@/lib/sports';
+import { applyAutomaticTestPicks } from '@/lib/test-mode';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -24,8 +25,10 @@ export default async function ResultPage({ params }: Props) {
   // Races that have not finished are treated as missing, so results can't be read early.
   const db = await getDb();
   if (!isRaceId(id)) notFound();
+  const now = Date.now();
   const { startsAt, settlesAt } = await scheduleOf(db, Number(id));
-  if (settlesAt > Date.now()) notFound();
+  if (settlesAt > now) notFound();
+  await applyAutomaticTestPicks(db, now);
   const race = await getRace(db, Number(id));
   const cancelled = await isVoid(db, race.id);
   const sport = sportOf(race.id);
@@ -73,7 +76,7 @@ export default async function ResultPage({ params }: Props) {
       {race.test ? (
         <section className="panel test-mark">
           <h2>Test result</h2>
-          <p>The admin chose this result in test mode, on a test copy of the site. It is not random.</p>
+          <p>The system picked the lowest-stake runner in test mode. Ties were chosen at random.</p>
         </section>
       ) : (
         <section className="panel">

@@ -20,6 +20,7 @@ import { keepSpin } from './spin.ts';
 import { isSpin, mostSpin, spinNumber, spinSchedule } from './spin-rules.ts';
 import { raceName, sportOf, type Selection } from './sports.ts';
 import { testIds } from './test-picks.ts';
+import { registerTestEvent } from './test-mode-state.ts';
 import { isTicketCode } from './ticket-code.ts';
 
 /** The race, draw or spin a ticket is for, by name. */
@@ -57,9 +58,14 @@ export type Ticket = {
   /** Cash for the customer: still to be handed over, or handed over already. */
   due: number;
   paidOn: string | null;
-  /** On a race or draw whose result an admin chose in test mode. Never on the live site. */
+  /** On a race or draw marked as a test event. Never on the live site. */
   test: boolean;
 };
+
+async function markTestEvent(db: Queries, kind: 'race' | 'draw', id: number) {
+  const state = await registerTestEvent(db, kind, id);
+  if (state.locked) throw new BetError('Test mode is off. This test event cannot take more tickets.');
+}
 
 function countLines(lines: unknown[]) {
   if (lines.length === 0) throw new BetError('Add a bet first.');
@@ -90,6 +96,7 @@ export async function sellTicket(
     const sport = sportOf(raceId);
     if (sport !== 'dogs') await mustBeAllowed(db, userId, sport);
     const { race, bets } = await checkBets(db, raceId, lines, now, userId);
+    await markTestEvent(db, 'race', raceId);
     await keepRace(db, race);
     const ticket = await makeTicket(db, userId, 'race_id', raceId, bets, now);
     await recordBets(db, userId, raceId, ticket.id, now, bets);
@@ -103,6 +110,7 @@ export async function sellKeno(db: Db, userId: number, drawId: number, lines: Ke
   const code = await db.transaction(async (db) => {
     await mustBeAllowed(db, userId, 'keno');
     const { draw, lines: bets } = await checkKeno(db, drawId, lines, now);
+    await markTestEvent(db, 'draw', drawId);
     await keepDraw(db, draw);
     const ticket = await makeTicket(db, userId, 'draw_id', drawId, bets, now);
     await recordKeno(db, userId, drawId, ticket.id, now, bets);
@@ -118,6 +126,7 @@ export async function sellSpin(
   const code = await db.transaction(async (db) => {
     await mustBeAllowed(db, userId, 'spin');
     const { spin, lines: bets } = await checkSpin(db, spinId, lines, now, userId);
+    await markTestEvent(db, 'draw', spinId);
     await keepSpin(db, spin);
     const ticket = await makeTicket(db, userId, 'draw_id', spinId, bets, now);
     await recordSpin(db, userId, spinId, ticket.id, now, bets);
@@ -131,6 +140,7 @@ export async function sellBingo(db: Db, userId: number, drawId: number, lines: B
   const code = await db.transaction(async (db) => {
     await mustBeAllowed(db, userId, 'bingo');
     const { draw, lines: bets } = await checkBingo(db, drawId, lines, now);
+    await markTestEvent(db, 'draw', drawId);
     await keepBingo(db, draw);
     const ticket = await makeTicket(db, userId, 'draw_id', drawId, bets, now);
     await recordBingo(db, userId, drawId, ticket.id, now, bets);
