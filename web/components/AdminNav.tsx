@@ -8,7 +8,7 @@ const LINKS = [
   ['/admin/races', 'Dog races'], ['/admin/dogs', 'Dogs'], ['/admin/horse-races', 'Horse races'], ['/admin/horses', 'Horses'],
   ['/admin/motorbike-races', 'Motorbike races'], ['/admin/riders', 'Riders'], ['/admin/car-races', 'Car races'], ['/admin/drivers', 'Drivers'],
   ['/admin/keno', 'Keno'], ['/admin/spin', 'Spin'], ['/admin/bingo', 'Bingo'], ['/admin/bets', 'Bets'], ['/admin/settings', 'Settings'], ['/admin/log', 'Log'],
-  ['/admin/test', 'Test'],
+  ['/admin/test', 'Risk'],
 ];
 
 /** `waiting` is how many requests are waiting for an answer, by the name of the link. */
