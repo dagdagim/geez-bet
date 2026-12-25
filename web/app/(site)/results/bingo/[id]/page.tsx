@@ -57,17 +57,24 @@ export default async function BingoDrawPage({ params, searchParams }: Props) {
           </>
         )}
       </section>
-      <section className="panel">
-        <h2>Check the draw</h2>
-        <p>
-          The seed below decided these balls. Its SHA-256 fingerprint was shown while betting was open, so the result
-          could not be changed afterwards.
-        </p>
-        <dl className="proof">
-          <dt>Fingerprint</dt><dd>{draw.hash}</dd>
-          <dt>Seed</dt><dd>{draw.seed}</dd>
-        </dl>
-      </section>
+      {draw.test ? (
+        <section className="panel test-mark">
+          <h2>Test result</h2>
+          <p>The admin chose this result in test mode, on a test copy of the site. It is not random.</p>
+        </section>
+      ) : (
+        <section className="panel">
+          <h2>Check the draw</h2>
+          <p>
+            The seed below decided these balls. Its SHA-256 fingerprint was shown while betting was open, so the result
+            could not be changed afterwards.
+          </p>
+          <dl className="proof">
+            <dt>Fingerprint</dt><dd>{draw.hash}</dd>
+            <dt>Seed</dt><dd>{draw.seed}</dd>
+          </dl>
+        </section>
+      )}
     </div>
   );
 }

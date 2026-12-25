@@ -70,17 +70,24 @@ export default async function ResultPage({ params }: Props) {
           </table>
         </div>
       </section>
-      <section className="panel">
-        <h2>Check the draw</h2>
-        <p>
-          The seed below decided this race. Its SHA-256 fingerprint was shown while betting was open, so the
-          result could not be changed afterwards.
-        </p>
-        <dl className="proof">
-          <dt>Fingerprint</dt><dd>{race.hash}</dd>
-          <dt>Seed</dt><dd>{race.seed}</dd>
-        </dl>
-      </section>
+      {race.test ? (
+        <section className="panel test-mark">
+          <h2>Test result</h2>
+          <p>The admin chose this result in test mode, on a test copy of the site. It is not random.</p>
+        </section>
+      ) : (
+        <section className="panel">
+          <h2>Check the draw</h2>
+          <p>
+            The seed below decided this race. Its SHA-256 fingerprint was shown while betting was open, so the
+            result could not be changed afterwards.
+          </p>
+          <dl className="proof">
+            <dt>Fingerprint</dt><dd>{race.hash}</dd>
+            <dt>Seed</dt><dd>{race.seed}</dd>
+          </dl>
+        </section>
+      )}
     </div>
   );
 }

@@ -160,7 +160,9 @@ export function BingoTable({ room, signedIn, onSold, intro, rights }: Props) {
             )}
           </section>
           <BingoPays pays={room.pays} />
-          <p className="fingerprint">Result fingerprint (SHA-256), set before betting opened: {room.hash}</p>
+          {room.test
+            ? <p className="fingerprint test-mark">TEST: the admin chose this result in test mode. It is not random.</p>
+            : <p className="fingerprint">Result fingerprint (SHA-256), set before betting opened: {room.hash}</p>}
         </div>
         <aside className="room-side" ref={side}>
           {onSold ? (

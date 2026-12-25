@@ -2,10 +2,11 @@ import { getBingoRules, getBingos, type BingoDraw } from './bingo.ts';
 import { bingoIdAt, bingoSchedule, FIRST_BINGO, isBingo, isCard, cardOf, lastBingo, linesDone, paysFor } from './bingo-rules.ts';
 import { byTicket, logCredits } from './credit-log.ts';
 import { raceSecret, type Db, type Queries } from './db.ts';
-import { credits } from './format.ts';
+import { credits, decimal } from './format.ts';
 import { getHouse } from './house.ts';
 import { getDraws, getKenoRules, voidDraws, type Draw } from './keno.ts';
 import { drawIdAt, drawSchedule, hitsOf, lastDrawn, MAX_PICKS, NUMBERS } from './keno-rules.ts';
+import { lowered, offerRace, spinCuts } from './odds-cut.ts';
 import { isWinner, oddsFor, payout } from './payout.ts';
 import { createRace, quinellaPrices, type Race } from './racing.ts';
 import { lastFinished, raceIdAt, rulesOf, scheduleOf } from './schedule.ts';
@@ -58,6 +59,13 @@ export type Bet = RaceBet | KenoBet | SpinBet | BingoBet;
 
 export class BetError extends Error {}
 
+/** The odds went down after the ticket was shown, because of bets placed meanwhile. Nothing was sold. */
+export class OddsMoved extends BetError {
+  constructor(odds: number, seen: number) {
+    super(`The odds went down from ${decimal(seen)} to ${decimal(odds)} because of other bets. Check the ticket and print again.`);
+  }
+}
+
 /** Races by their ids, as they were offered. */
 export async function getRaces(db: Queries, ids: number[]): Promise<Map<number, Race>> {
   const kept = new Map(
@@ -90,7 +98,7 @@ export async function keepRace(db: Queries, race: Race) {
 
 /** The race and the bets with their odds, or a BetError if any of them can't be taken. */
 export async function checkBets(
-  db: Queries, raceId: number, bets: (Selection & { stake: number })[], now: number,
+  db: Queries, raceId: number, bets: (Selection & { stake: number; seen?: number })[], now: number, shopId: number | null = null,
 ) {
   const house = await getHouse(db);
   if (raceId !== (await raceIdAt(db, sportOf(raceId), now)) || now >= (await scheduleOf(db, raceId)).closesAt) {
@@ -99,11 +107,14 @@ export async function checkBets(
   if (!house.betting) throw new BetError('Betting is switched off at the moment.');
   if (await isVoid(db, raceId)) throw new BetError('This race is void.');
   const race = await getRace(db, raceId);
+  // The odds now, which may be lower than the racecard's where much is staked. See odds-cut.ts.
+  const offered = await offerRace(db, race, shopId, now);
   return {
     race,
-    bets: bets.map((bet) => {
-      const odds = oddsFor(race, bet);
+    bets: bets.map(({ seen, ...bet }) => {
+      const odds = oddsFor(offered, bet);
       if (odds === null) throw new BetError(`Pick a ${SPORTS[sportOf(raceId)].one} first.`);
+      if (seen !== undefined && odds < seen) throw new OddsMoved(odds, seen);
       if (!Number.isSafeInteger(bet.stake) || bet.stake < house.minStake || bet.stake > house.maxStake) {
         throw new BetError(`Stake must be between ${credits(house.minStake)} and ${credits(house.maxStake)}.`);
       }
@@ -152,22 +163,27 @@ export async function recordKeno(
 export type SpinLine = { spot: Spot; stake: number };
 
 /** The same for Spin. */
-export async function checkSpin(db: Queries, spinId: number, lines: SpinLine[], now: number) {
+export async function checkSpin(
+  db: Queries, spinId: number, lines: (SpinLine & { seen?: number })[], now: number, shopId: number | null = null,
+) {
   const house = await getHouse(db);
   const rules = await getSpinRules(db);
   if (spinId !== spinIdAt(now) || now >= spinSchedule(spinId).closesAt) throw new BetError('Betting has closed for this spin.');
   if (!house.betting || !rules.open) throw new BetError('Betting is switched off at the moment.');
   if ((await voidDraws(db, [spinId])).has(spinId)) throw new BetError('This spin is void.');
   const spin = (await getSpins(db, [spinId])).get(spinId)!;
+  const cut = await spinCuts(db, spinId, shopId, now);
   return {
     spin,
-    lines: lines.map(({ spot, stake }) => {
+    lines: lines.map(({ spot, stake, seen }) => {
       if (!isSpot(spot)) throw new BetError('Pick a number or a group of numbers.');
       if (!Number.isSafeInteger(stake) || stake < house.minStake || stake > rules.maxStake) {
         throw new BetError(`Stake must be between ${credits(house.minStake)} and ${credits(rules.maxStake)}.`);
       }
       const picks = numbersOf(spot);
-      return { picks, stake, odds: spinOdds(picks) };
+      const odds = lowered(spinOdds(picks), cut(picks));
+      if (seen !== undefined && odds < seen) throw new OddsMoved(odds, seen);
+      return { picks, stake, odds };
     }),
   };
 }

@@ -40,17 +40,24 @@ export default async function SpinPage({ params }: Props) {
           <SpinBoard result={spin.number} />
         </section>
       )}
-      <section className="panel">
-        <h2>Check the spin</h2>
-        <p>
-          The seed below decided this number. Its SHA-256 fingerprint was shown while betting was open, so the result
-          could not be changed afterwards.
-        </p>
-        <dl className="proof">
-          <dt>Fingerprint</dt><dd>{spin.hash}</dd>
-          <dt>Seed</dt><dd>{spin.seed}</dd>
-        </dl>
-      </section>
+      {spin.test ? (
+        <section className="panel test-mark">
+          <h2>Test result</h2>
+          <p>The admin chose this result in test mode, on a test copy of the site. It is not random.</p>
+        </section>
+      ) : (
+        <section className="panel">
+          <h2>Check the spin</h2>
+          <p>
+            The seed below decided this number. Its SHA-256 fingerprint was shown while betting was open, so the result
+            could not be changed afterwards.
+          </p>
+          <dl className="proof">
+            <dt>Fingerprint</dt><dd>{spin.hash}</dd>
+            <dt>Seed</dt><dd>{spin.seed}</dd>
+          </dl>
+        </section>
+      )}
     </div>
   );
 }

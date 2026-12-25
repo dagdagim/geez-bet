@@ -22,6 +22,7 @@ export function TicketPaper({ ticket, copy, width }: { ticket: Ticket; copy: boo
     <div className="paper" style={{ width: `${width - 8}mm` }}>
       <p className="paper-name">GreyHouse</p>
       {copy && <p className="paper-copy">COPY</p>}
+      {ticket.test && <p className="paper-copy">TEST TICKET, NOT VALID</p>}
       <p className="paper-race">{ticket.event}</p>
       <p>{ticket.starts}</p>
       <ul>

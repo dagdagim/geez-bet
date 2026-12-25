@@ -3,7 +3,7 @@
 import { refresh } from 'next/cache';
 import { after } from 'next/server';
 import type { FormState } from '@/app/actions';
-import { BetError } from '@/lib/betting';
+import { BetError, OddsMoved } from '@/lib/betting';
 import { getDb, type Db } from '@/lib/db';
 import { BET_TYPE, parseStake } from '@/lib/format';
 import { askFor } from '@/lib/game-access';
@@ -22,6 +22,7 @@ async function reply(work: (db: Db, userId: number) => Promise<Ticket>): Promise
     refresh();
     return { ticket };
   } catch (error) {
+    if (error instanceof OddsMoved) refresh(); // so the ticket shows the new odds at once
     if (error instanceof BetError) return { error: error.message };
     throw error;
   }
@@ -33,13 +34,16 @@ function readStake(stake: unknown) {
   return cents;
 }
 
+/** The odds the ticket showed, so a bet is never sold at lower odds than the customer saw. The odds sold are always the server's own. */
+const seenOdds = (odds: unknown) => (Number.isSafeInteger(odds) && (odds as number) > 0 ? (odds as number) : undefined);
+
 /** `lines` comes from the browser, so nothing in it is trusted. The odds are always the server's own. */
-export async function sell(raceId: number, lines: (Selection & { stake: string })[]) {
+export async function sell(raceId: number, lines: (Selection & { stake: string; odds?: number })[]) {
   return reply((db, userId) => {
-    const bets = lines.map(({ type, first, second, third, stake }) => {
+    const bets = lines.map(({ type, first, second, third, stake, odds }) => {
       if (!Object.hasOwn(BET_TYPE, type)) throw new BetError('Pick a bet first.');
       const other = (n: unknown) => (n == null ? null : Number(n));
-      return { type, first: Number(first), second: other(second), third: other(third), stake: readStake(stake) };
+      return { type, first: Number(first), second: other(second), third: other(third), stake: readStake(stake), seen: seenOdds(odds) };
     });
     return sellTicket(db, userId, Number(raceId), bets, Date.now());
   });
@@ -54,11 +58,11 @@ export async function sellNumbers(drawId: number, lines: { picks: number[]; stak
 }
 
 /** The same for Spin. */
-export async function sellSpots(spinId: number, lines: { spot: Spot; stake: string }[]) {
+export async function sellSpots(spinId: number, lines: { spot: Spot; stake: string; odds?: number }[]) {
   return reply((db, userId) => {
-    const bets = lines.map(({ spot, stake }) => {
+    const bets = lines.map(({ spot, stake, odds }) => {
       if (!isSpot(spot)) throw new BetError('Pick a number or a group of numbers.');
-      return { spot, stake: readStake(stake) };
+      return { spot, stake: readStake(stake), seen: seenOdds(odds) };
     });
     return sellSpin(db, userId, Number(spinId), bets, Date.now());
   });

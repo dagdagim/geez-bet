@@ -6,6 +6,7 @@ import { getDb } from '@/lib/db';
 import { countWaiting } from '@/lib/deposits';
 import { countRequests } from '@/lib/game-access';
 import { requireAdmin } from '@/lib/session';
+import { testModeLock, testModeOn } from '@/lib/test-mode';
 
 export const metadata: Metadata = { title: { default: 'Admin', template: '%s | GreyHouse admin' } };
 
@@ -26,8 +27,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       </header>
       <div className="wrap admin">
-        <AdminNav waiting={{ Payments: await countWaiting(db), Requests: await countRequests(db) }} />
-        <main className="page">{children}</main>
+        <AdminNav waiting={{ Payments: await countWaiting(db), Requests: await countRequests(db) }} test={testModeLock() === null} />
+        <main className="page">
+          {(await testModeOn(db)) && (
+            <p className="notice test-banner" role="status">
+              TEST MODE is on. Results you choose on the Test page are not random. <Link href="/admin/test">Test page</Link>
+            </p>
+          )}
+          {children}
+        </main>
       </div>
     </>
   );

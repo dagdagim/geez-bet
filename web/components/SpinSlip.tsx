@@ -32,13 +32,15 @@ export function SpinSlip({ room, open, lines, onChange, onSold, keyboard }: Prop
   const [busy, start] = useTransition();
   const stakes = lines.map((line) => parseStake(line.stake));
   const total = stakes.reduce<number>((sum, stake) => sum + (stake ?? 0), 0);
-  const wins = (line: SpinLine, i: number) => payout(stakes[i] ?? 0, spinOdds(numbersOf(line.spot)));
+  /** Lower than usual where much is staked on a number. What is shown is what is sold, or nothing is. */
+  const oddsOf = (spot: Spot) => room.lowered[spot] ?? spinOdds(numbersOf(spot));
+  const wins = (line: SpinLine, i: number) => payout(stakes[i] ?? 0, oddsOf(line.spot));
   const most = mostSpin(lines.map((line, i) => ({ picks: numbersOf(line.spot), top: wins(line, i) })));
   const setStake = (stake: string, where?: number) =>
     onChange(lines.map((line, i) => (where === undefined || i === where ? { ...line, stake } : line)));
   const print = () =>
     start(async () => {
-      const { ticket, error } = await sellSpots(room.id, lines);
+      const { ticket, error } = await sellSpots(room.id, lines.map((line) => ({ ...line, odds: oddsOf(line.spot) })));
       setError(error ?? '');
       if (!ticket) return;
       onChange([]);
@@ -66,7 +68,7 @@ export function SpinSlip({ room, open, lines, onChange, onSold, keyboard }: Prop
               <li key={line.spot}>
                 <div>
                   <SpotChip spot={line.spot} />
-                  <span className="slip-wins">pays {decimal(spinOdds(numbersOf(line.spot)))}, wins {credits(wins(line, i))} birr</span>
+                  <span className="slip-wins">pays {decimal(oddsOf(line.spot))}{room.lowered[line.spot] !== undefined && ' (lowered)'}, wins {credits(wins(line, i))} birr</span>
                 </div>
                 <div>
                   <input

@@ -324,6 +324,21 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
     if (!(await db.get('SELECT 1 FROM programmes LIMIT 1'))) return;
     for (const sport of ['dogs', 'horses'] as const) await changeRules(db, sport, now, { pace: FASTER });
   },
+  // Results an admin chose in test mode, which only works on a copy of the site on the tester's own computer.
+  // Races and draws can share a number, so each is told apart by its kind. And what a shop has staked and paid out
+  // today, which lowers its odds when it is far down.
+  `
+  CREATE INDEX IF NOT EXISTS bets_user_day ON bets (user_id, placed_at);
+  CREATE TABLE IF NOT EXISTS test_picks (
+    n bigint GENERATED ALWAYS AS IDENTITY,
+    kind text NOT NULL CHECK (kind IN ('race', 'draw')),
+    id bigint NOT NULL,
+    chosen text NOT NULL,
+    admin text NOT NULL,
+    at bigint NOT NULL,
+    PRIMARY KEY (kind, id)
+  );
+  `,
 ];
 
 const queries = ({ query }: Connection): Queries => ({

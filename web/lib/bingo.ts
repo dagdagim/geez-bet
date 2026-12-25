@@ -12,6 +12,8 @@ export type BingoDraw = {
   /** What a card pays by lines completed. See bingoPays. */
   pays: number[];
   seed: string;
+  /** Set when an admin chose the result in test mode, on a copy of the site that is not the live one. */
+  test?: boolean;
   /** SHA-256 of the seed. Shown before the draw; the seed is shown once it is over. */
   hash: string;
 };

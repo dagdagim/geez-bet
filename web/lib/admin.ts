@@ -9,6 +9,7 @@ import type { Db, Queries } from './db.ts';
 import { CREDITS_PER_BIRR, isUsed, PROMOTION_CREDITS_PER_BIRR, readReference } from './deposits.ts';
 import { credits, startOfDay, zoneOffset } from './format.ts';
 import { getHouse, saveHouse, type House } from './house.ts';
+import { saveOddsRules, type OddsRules } from './odds-cut.ts';
 import { describeAccount, listPayAccounts, MAX_PAY_ACCOUNTS, readPayAccount } from './pay-accounts.ts';
 import { getDraw, getKenoRules, keepDraw, saveKenoRules, voidDraws, type KenoRules } from './keno.ts';
 import { requestOf, rightsOf } from './game-access.ts';
@@ -444,6 +445,23 @@ export async function setHouse(db: Db, admin: Admin, now: number, change: Partia
     if (changed.length === 0) throw new AdminError('Nothing has changed.');
     await saveHouse(db, change);
     return `Set ${changed.map((key) => `${SETTING[key]} to ${say(after[key])}`).join(', ')}.`;
+  });
+}
+
+/** The odds that move with the money. See odds-cut.ts. */
+export async function setOdds(db: Db, admin: Admin, now: number, rules: OddsRules) {
+  return act(db, admin, now, async (db) => {
+    const amounts = [rules.runnerLoss, rules.shopLoss];
+    if (!amounts.every((n) => Number.isSafeInteger(n) && n >= 100 && n <= 99_999_999)) {
+      throw new AdminError('Enter each loss as an amount of at least 1, such as 5000.');
+    }
+    if (![rules.runnerCut, rules.shopCut].every((n) => Number.isInteger(n) && n >= 0 && n <= 90)) {
+      throw new AdminError('Enter each cut as a whole percent from 0 to 90.');
+    }
+    await saveOddsRules(db, rules);
+    if (!rules.on) return 'Turned off odds that move with the money.';
+    return `Odds move with the money: a runner or number from a loss of ${credits(rules.runnerLoss)}, down by up to `
+      + `${rules.runnerCut}%; a shop down ${credits(rules.shopLoss)} today, down by ${rules.shopCut}%.`;
   });
 }
 

@@ -19,6 +19,7 @@ import { scheduleOf, schedulesOf } from './schedule.ts';
 import { keepSpin } from './spin.ts';
 import { isSpin, mostSpin, spinNumber, spinSchedule } from './spin-rules.ts';
 import { raceName, sportOf, type Selection } from './sports.ts';
+import { testIds } from './test-picks.ts';
 import { isTicketCode } from './ticket-code.ts';
 
 /** The race, draw or spin a ticket is for, by name. */
@@ -56,6 +57,8 @@ export type Ticket = {
   /** Cash for the customer: still to be handed over, or handed over already. */
   due: number;
   paidOn: string | null;
+  /** On a race or draw whose result an admin chose in test mode. Never on the live site. */
+  test: boolean;
 };
 
 function countLines(lines: unknown[]) {
@@ -80,13 +83,13 @@ async function makeTicket(
 }
 
 export async function sellTicket(
-  db: Db, userId: number, raceId: number, lines: (Selection & { stake: number })[], now: number,
+  db: Db, userId: number, raceId: number, lines: (Selection & { stake: number; seen?: number })[], now: number,
 ) {
   countLines(lines);
   const code = await db.transaction(async (db) => {
     const sport = sportOf(raceId);
     if (sport !== 'dogs') await mustBeAllowed(db, userId, sport);
-    const { race, bets } = await checkBets(db, raceId, lines, now);
+    const { race, bets } = await checkBets(db, raceId, lines, now, userId);
     await keepRace(db, race);
     const ticket = await makeTicket(db, userId, 'race_id', raceId, bets, now);
     await recordBets(db, userId, raceId, ticket.id, now, bets);
@@ -108,11 +111,13 @@ export async function sellKeno(db: Db, userId: number, drawId: number, lines: Ke
   return findTicket(db, userId, code, now);
 }
 
-export async function sellSpin(db: Db, userId: number, spinId: number, lines: SpinLine[], now: number) {
+export async function sellSpin(
+  db: Db, userId: number, spinId: number, lines: (SpinLine & { seen?: number })[], now: number,
+) {
   countLines(lines);
   const code = await db.transaction(async (db) => {
     await mustBeAllowed(db, userId, 'spin');
-    const { spin, lines: bets } = await checkSpin(db, spinId, lines, now);
+    const { spin, lines: bets } = await checkSpin(db, spinId, lines, now, userId);
     await keepSpin(db, spin);
     const ticket = await makeTicket(db, userId, 'draw_id', spinId, bets, now);
     await recordSpin(db, userId, spinId, ticket.id, now, bets);
@@ -155,13 +160,20 @@ export async function readTickets(db: Queries, rows: Record<string, unknown>[]):
   const schedule = await schedulesOf(db);
   const found = await db.all('SELECT * FROM bets WHERE ticket_id = ANY($1) ORDER BY id', rows.map((row) => row.id));
   const bets = await readBets(db, found);
-  return rows.map((row) => readTicket(
-    row, bets.filter((_, i) => found[i].ticket_id === row.id),
-    row.draw_id === null ? schedule(Number(row.race_id)) : drawTimes(Number(row.draw_id)),
-  ));
+  const tests = {
+    race: await testIds(db, 'race', rows.filter((row) => row.draw_id === null).map((row) => Number(row.race_id))),
+    draw: await testIds(db, 'draw', rows.filter((row) => row.draw_id !== null).map((row) => Number(row.draw_id))),
+  };
+  return rows.map((row) => ({
+    ...readTicket(
+      row, bets.filter((_, i) => found[i].ticket_id === row.id),
+      row.draw_id === null ? schedule(Number(row.race_id)) : drawTimes(Number(row.draw_id)),
+    ),
+    test: row.draw_id === null ? tests.race.has(Number(row.race_id)) : tests.draw.has(Number(row.draw_id)),
+  }));
 }
 
-function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, closesAt }: Schedule): Ticket {
+function readTicket(row: Record<string, unknown>, bets: Bet[], { startsAt, closesAt }: Schedule): Omit<Ticket, 'test'> {
   const drawId = row.draw_id === null ? null : Number(row.draw_id);
   const due = bets.reduce((sum, bet) => sum + bet.paid, 0);
   const state = (): TicketState => {

@@ -6,7 +6,7 @@ import { after } from 'next/server';
 import type { FormState } from '@/app/actions';
 import type { Role } from '@/lib/accounts';
 import {
-  acceptDeposit, addAccount, addPayAccount, addPhonePayment, idOfName, editPayAccount, removePayAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveAnimal, setBlocked, setHouse, setKeno,
+  acceptDeposit, addAccount, addPayAccount, addPhonePayment, idOfName, editPayAccount, removePayAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveAnimal, setBlocked, setHouse, setKeno, setOdds,
   setAccess, setBingo, setPaused, setRole, setRules, setSpin, voidBet, voidBingo, voidDraw, voidRace, voidSpin,
 } from '@/lib/admin';
 import { getDb, type Db } from '@/lib/db';
@@ -15,6 +15,7 @@ import { parseStake } from '@/lib/format';
 import { requireAdmin } from '@/lib/session';
 import { ALL_SPORTS, SPORTS, type Sport } from '@/lib/sports';
 import { closeDeposit, closeRequest, connectBot, removeBot, sendTest } from '@/lib/telegram';
+import { chooseBingo, chooseKeno, chooseRace, chooseSpin, setTestMode } from '@/lib/test-mode';
 
 type Admin = { id: number; name: string };
 
@@ -134,6 +135,18 @@ export async function saveSettings(_: FormState, form: FormData) {
   );
 }
 
+export async function saveOdds(_: FormState, form: FormData) {
+  return run((db, admin, now) =>
+    setOdds(db, admin, now, {
+      on: form.get('on') === 'on',
+      runnerLoss: money(form, 'runnerLoss'),
+      runnerCut: number(form, 'runnerCut'),
+      shopLoss: money(form, 'shopLoss'),
+      shopCut: number(form, 'shopCut'),
+    }),
+  );
+}
+
 const accountIn = (form: FormData) => ({ bank: text(form, 'bank'), number: text(form, 'number'), holder: text(form, 'holder') });
 
 export async function newPayAccount(_: FormState, form: FormData) {
@@ -223,4 +236,28 @@ export async function givePassword(_: FormState, form: FormData) {
 
 export async function refundBet(_: FormState, form: FormData) {
   return run((db, admin, now) => voidBet(db, admin, now, id(form)));
+}
+
+// ------------------------------------------------------------------ test mode: never on the live site, see lib/test-mode
+
+export async function switchTestMode(_: FormState, form: FormData) {
+  return run((db, admin, now) => setTestMode(db, admin, now, text(form, 'on') === 'yes'));
+}
+
+export async function testRace(_: FormState, form: FormData) {
+  const second = number(form, 'second');
+  return run((db, admin, now) =>
+    chooseRace(db, admin, now, sportIn(form), number(form, 'first'), Number.isInteger(second) ? second : null));
+}
+
+export async function testKeno(_: FormState, form: FormData) {
+  return run((db, admin, now) => chooseKeno(db, admin, now, text(form, 'numbers')));
+}
+
+export async function testSpin(_: FormState, form: FormData) {
+  return run((db, admin, now) => chooseSpin(db, admin, now, number(form, 'number')));
+}
+
+export async function testBingo(_: FormState, form: FormData) {
+  return run((db, admin, now) => chooseBingo(db, admin, now, number(form, 'card')));
 }

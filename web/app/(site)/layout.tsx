@@ -5,10 +5,13 @@ import { getDb } from '@/lib/db';
 import { credits } from '@/lib/format';
 import { getHouse } from '@/lib/house';
 import { currentUser } from '@/lib/session';
+import { testModeOn } from '@/lib/test-mode';
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
-  const { announcement, registration } = await getHouse(await getDb());
+  const db = await getDb();
+  const { announcement, registration } = await getHouse(db);
+  const test = await testModeOn(db);
   return (
     <>
       <header className="site-header">
@@ -31,6 +34,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         </div>
       </header>
       <main className="wrap">
+        {test && <p className="notice test-banner" role="status">TEST MODE: this is a test copy, not real money. Results can be chosen by the admin.</p>}
         {announcement && <p className="notice announcement">{announcement}</p>}
         {children}
       </main>

@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import { deletePayAccount, newPayAccount, savePayAccount, saveSettings } from '@/app/admin/actions';
+import { deletePayAccount, newPayAccount, saveOdds, savePayAccount, saveSettings } from '@/app/admin/actions';
 import { ActionForm } from '@/components/ActionForm';
 import { TelegramPanel } from '@/components/TelegramPanel';
 import { getDb } from '@/lib/db';
 import { CREDITS_PER_BIRR, PROMOTION_CREDITS_PER_BIRR } from '@/lib/deposits';
 import { getHouse } from '@/lib/house';
+import { getOddsRules } from '@/lib/odds-cut';
 import { listPayAccounts, MAX_PAY_ACCOUNTS, type PayAccount } from '@/lib/pay-accounts';
 import { requireAdmin } from '@/lib/session';
 
@@ -46,6 +47,7 @@ export default async function SettingsPage() {
   const admin = await requireAdmin();
   const db = await getDb();
   const house = await getHouse(db);
+  const odds = await getOddsRules(db);
   const accounts = await listPayAccounts(db);
   return (
     <>
@@ -72,6 +74,36 @@ export default async function SettingsPage() {
           <div className="whole">
             <label htmlFor="announcement">Announcement on the player site (leave empty for none)</label>
             <input id="announcement" name="announcement" maxLength={200} autoComplete="off" defaultValue={house.announcement} />
+          </div>
+        </ActionForm>
+      </section>
+      <section className="panel">
+        <h2>Odds that move with the money</h2>
+        <p className="muted">
+          When much is staked, the odds of new bets go down, as bookmakers do. Results stay random: only the odds change. The
+          lower odds show on the racecard and the ticket before a bet is placed, and tickets already sold keep the odds printed
+          on them. A cut takes a share off what a bet wins above its stake, so odds never go below 1.01. Races and Spin only:
+          Keno and Bingo pay by fixed tables.
+        </p>
+        <ActionForm action={saveOdds} button="Save odds rules" className="fields">
+          <div className="whole">
+            <label className="check"><input type="checkbox" name="on" defaultChecked={odds.on} /> Let odds move with the money</label>
+          </div>
+          <div>
+            <label htmlFor="runnerLoss">A runner or Spin number gets lower odds when the house would lose more than this on it</label>
+            <input id="runnerLoss" name="runnerLoss" inputMode="decimal" autoComplete="off" required defaultValue={(odds.runnerLoss / 100).toFixed(2)} />
+          </div>
+          <div>
+            <label htmlFor="runnerCut">Its odds go down by up to this percent, reached at three times that loss</label>
+            <input id="runnerCut" name="runnerCut" inputMode="numeric" autoComplete="off" required defaultValue={odds.runnerCut} />
+          </div>
+          <div>
+            <label htmlFor="shopLoss">A shop gets lower odds when it is down more than this today</label>
+            <input id="shopLoss" name="shopLoss" inputMode="decimal" autoComplete="off" required defaultValue={(odds.shopLoss / 100).toFixed(2)} />
+          </div>
+          <div>
+            <label htmlFor="shopCut">Its odds go down by this percent</label>
+            <input id="shopCut" name="shopCut" inputMode="numeric" autoComplete="off" required defaultValue={odds.shopCut} />
           </div>
         </ActionForm>
       </section>

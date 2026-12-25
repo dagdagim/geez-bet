@@ -36,7 +36,7 @@ export function TicketSlip({ room, open, lines, onLines, onRemove, onSold, keybo
     onLines(lines.map((line, i) => (i === at ? { ...line, stake } : line)));
   const print = () =>
     start(async () => {
-      const { ticket, error } = await sell(room.id, lines);
+      const { ticket, error } = await sell(room.id, lines.map((line) => ({ ...line, odds: oddsOf(room, line) })));
       setError(error ?? '');
       if (!ticket) return;
       onLines([]);

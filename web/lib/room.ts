@@ -6,12 +6,13 @@ import { getBingoRules, getBingos } from './bingo.ts';
 import { bingoIdAt, bingoNumber, bingoSchedule } from './bingo-rules.ts';
 import type { Queries } from './db.ts';
 import { getHouse } from './house.ts';
+import { lowered as lower, offerRace, spinCuts } from './odds-cut.ts';
 import { getDraws, getKenoRules, voidDraws } from './keno.ts';
 import { drawIdAt, drawNumber, drawSchedule } from './keno-rules.ts';
 import type { PairPrice, RaceResult, Runner, Schedule } from './racing.ts';
 import { raceIdAt, rulesOf, scheduleOf } from './schedule.ts';
 import { getSpinRules, getSpins } from './spin.ts';
-import { spinIdAt, spinNumber, spinSchedule } from './spin-rules.ts';
+import { GROUP_SPOTS, numbersOf, spinIdAt, spinNumber, spinOdds, spinSchedule, WHEEL, type Spot } from './spin-rules.ts';
 import { raceName, SPORTS, type Condition, type Sport } from './sports.ts';
 
 export type PublicRunner = Omit<Runner, 'chance'>;
@@ -27,6 +28,8 @@ export type Room = Schedule & {
   exacta: PairPrice[];
   trifecta?: number[];
   hash: string;
+  /** The admin chose the result in test mode. Never on the live site. */
+  test: boolean;
   seconds: number;
   /** Running speed in percent. */
   pace: number;
@@ -53,7 +56,8 @@ export async function buildRoom(
   const house = await getHouse(db);
   const races = await getRaces(db, [id, id - 1]);
   const voids = await voidRaces(db, [id, id - 1]);
-  const race = races.get(id)!;
+  // With the odds new bets get now, which go down where much is staked. See odds-cut.ts.
+  const race = await offerRace(db, races.get(id)!, user?.id ?? null, now);
   const before = races.get(id - 1)!;
   const cancelled = voids.has(id);
   const winner = before.runners[before.result.order[0] - 1];
@@ -70,6 +74,7 @@ export async function buildRoom(
     exacta: race.exacta,
     trifecta: race.trifecta,
     hash: race.hash,
+    test: Boolean(race.test),
     seconds: SPORTS[sport].seconds,
     pace: (await rulesOf(db))(id).pace ?? 100,
     result: now >= schedule.startsAt && !cancelled ? race.result : null,
@@ -97,6 +102,8 @@ export type KenoRoom = Schedule & {
   /** What each bet pays. See payTable in lib/keno-rules.ts. */
   pays: number[][];
   hash: string;
+  /** The admin chose the result in test mode. Never on the live site. */
+  test: boolean;
   /** In the order they come out. Null until the draw starts. */
   result: number[] | null;
   settled: boolean;
@@ -127,6 +134,7 @@ export async function buildKeno(db: Queries, user: { id: number; balance: number
     number: drawNumber(id),
     pays: draw.pays,
     hash: draw.hash,
+    test: Boolean(draw.test),
     result: now >= schedule.startsAt && !voids.has(id) ? draw.numbers : null,
     settled: now >= schedule.settlesAt,
     void: voids.has(id),
@@ -146,6 +154,8 @@ export type SpinRoom = Schedule & {
   id: number;
   number: number;
   hash: string;
+  /** The admin chose the result in test mode. Never on the live site. */
+  test: boolean;
   /** Where the ball stops. Null until the spin starts. */
   result: number | null;
   settled: boolean;
@@ -158,7 +168,22 @@ export type SpinRoom = Schedule & {
   bets: SpinBet[];
   /** Bets on the spin before this one. */
   lastBets: SpinBet[];
+  /** Odds in hundredths of bets whose odds are lower than usual now, because much is staked. See odds-cut.ts. */
+  lowered: Partial<Record<Spot, number>>;
 };
+
+const ALL_SPOTS: Spot[] = [...WHEEL.map((n): Spot => `N${n}`), ...GROUP_SPOTS];
+
+async function loweredSpots(db: Queries, spinId: number, shopId: number | null, now: number) {
+  const cut = await spinCuts(db, spinId, shopId, now);
+  const lowered: Partial<Record<Spot, number>> = {};
+  for (const spot of ALL_SPOTS) {
+    const picks = numbersOf(spot);
+    const odds = lower(spinOdds(picks), cut(picks));
+    if (odds !== spinOdds(picks)) lowered[spot] = odds;
+  }
+  return lowered;
+}
 
 /** Spins shown on the page, with the latest results. */
 const SPINS_BEFORE = 12;
@@ -177,6 +202,7 @@ export async function buildSpin(db: Queries, user: { id: number; balance: number
     id,
     number: spinNumber(id),
     hash: spins.get(id)!.hash,
+    test: Boolean(spins.get(id)!.test),
     result: now >= schedule.startsAt && !voids.has(id) ? spins.get(id)!.number : null,
     settled: now >= schedule.settlesAt,
     void: voids.has(id),
@@ -186,6 +212,7 @@ export async function buildSpin(db: Queries, user: { id: number; balance: number
     user: user && { balance: user.balance },
     bets: user ? await spinBets(db, user.id, id) : [],
     lastBets: user ? await spinBets(db, user.id, id - 1) : [],
+    lowered: await loweredSpots(db, id, user?.id ?? null, now),
   };
 }
 
@@ -196,6 +223,8 @@ export type BingoRoom = Schedule & {
   /** What a card pays by lines completed. See bingoPays in lib/bingo-rules.ts. */
   pays: number[];
   hash: string;
+  /** The admin chose the result in test mode. Never on the live site. */
+  test: boolean;
   /** The balls in the order they come out. Null until the draw starts. */
   result: number[] | null;
   settled: boolean;
@@ -226,6 +255,7 @@ export async function buildBingo(db: Queries, user: { id: number; balance: numbe
     number: bingoNumber(id),
     pays: draw.pays,
     hash: draw.hash,
+    test: Boolean(draw.test),
     result: now >= schedule.startsAt && !voids.has(id) ? draw.numbers : null,
     settled: now >= schedule.settlesAt,
     void: voids.has(id),
