@@ -5,7 +5,10 @@ import { acceptDeposit, addPayAccount, readLog, setBlocked, setAccess, setRole }
 import { listDeposits, sendDeposit } from '../lib/deposits.ts';
 import { listPayAccounts } from '../lib/pay-accounts.ts';
 import { accessTo, askFor } from '../lib/game-access.ts';
-import { closeDeposit, closeRequest, connectBot, connectLink, getBot, handleUpdate, removeBot, showDeposit, showRequest } from '../lib/telegram.ts';
+import {
+  closeDeposit, closeRequest, closeWithdrawal, connectBot, connectLink, getBot, handleUpdate, removeBot, showDeposit, showRequest, showWithdrawal,
+} from '../lib/telegram.ts';
+import { cancelWithdrawal, listWithdrawals, markWithdrawalPaid, requestWithdrawal } from '../lib/withdrawals.ts';
 import { emptyDatabase } from './helpers.ts';
 
 const NOW = 1_800_000_000_000;
@@ -245,4 +248,91 @@ test('a horse racing request is shown and decided in the group the same way', as
   assert.equal(await tap(yes.callback_data), undefined);
   assert.equal(await accessTo(db, id, 'horses'), 'ALLOWED');
   assert.equal(await accessTo(db, id, 'keno'), 'NONE');
+});
+
+test('a withdrawal shows in the group, and an admin marks it paid there after saying yes twice', async (t) => {
+  const { db, id, calls, last, tap, balance } = await connected(t);
+  await db.run('UPDATE users SET balance = 20000_00 WHERE id = $1', id);
+  const buttons = () => calls.filter((c) => c.method === 'editMessageReplyMarkup').at(-1)!.body.reply_markup.inline_keyboard.flat().map((b: any) => b.text);
+  const w = await requestWithdrawal(db, id, { method: 'telebirr', account: '0911223344', credits: 10_000_00 }, NOW);
+  await showWithdrawal(db, w);
+  const shown = last().body;
+  assert.equal(last().method, 'sendMessage');
+  assert.match(shown.text, /^Withdrawal \d+ from Corner_Shop\nSend 2,000\.00 birr by Telebirr to 0911223344\n10,000\.00 credits were taken/);
+  assert.deepEqual(shown.reply_markup.inline_keyboard.flat().map((b: any) => b.text), ['Paid: I sent 2,000.00 birr', 'Refuse']);
+
+  assert.equal(await tap(`wpaid:${w}`), undefined);
+  assert.deepEqual(buttons(),
+    ['Yes, I sent 2,000.00 birr to 0911223344', 'Yes, and give the transaction ID', 'Back']);
+  assert.equal((await listWithdrawals(db, { id: w }, 1))[0].status, 'PENDING'); // one tap is not enough
+
+  assert.match(await tap(`wsent:${w}`, 666), /Only admins/);
+  await tap(`wsent:${w}`);
+  const [paid] = await listWithdrawals(db, { id: w }, 1);
+  assert.deepEqual([paid.status, paid.decidedBy], ['PAID', 'Boss']);
+  assert.equal(await balance(), 10_000_00);
+  const edit = calls.filter((c) => c.method === 'editMessageText').at(-1)!.body;
+  assert.match(edit.text, /PAID by Boss\.$/);
+  assert.equal(edit.reply_markup, undefined);
+  assert.match(await tap(`wsent:${w}`), /already been paid/);
+});
+
+test('a withdrawal refused in the group gives the credits back, with a reason from the list or typed', async (t) => {
+  const { db, id, calls, last, tap, reply, balance } = await connected(t);
+  await db.run('UPDATE users SET balance = 20000_00 WHERE id = $1', id);
+  const buttons = () => calls.filter((c) => c.method === 'editMessageReplyMarkup').at(-1)!.body.reply_markup.inline_keyboard.flat().map((b: any) => b.text);
+  const asked = () => calls.filter((c) => c.method === 'sendMessage' && c.body.reply_markup?.force_reply).at(-1)!.body.text;
+  const ask = async () => {
+    const w = await requestWithdrawal(db, id, { method: 'cbe', account: '1000123456789', credits: 5_000_00 }, NOW);
+    await showWithdrawal(db, w);
+    return w;
+  };
+  const first = await ask();
+  await tap(`wno:${first}`);
+  assert.deepEqual(buttons(),
+    ['The account number is wrong', 'The name on the account does not match', 'Asked for by mistake', 'Another reason', 'Back']);
+  await tap(`wfor:${first}:0`);
+  assert.equal((await listWithdrawals(db, { id: first }, 1))[0].note, 'The account number is wrong');
+  assert.equal(await balance(), 20_000_00);
+  assert.match(calls.filter((c) => c.method === 'editMessageText').at(-1)!.body.text, /REFUSED by Boss\. The account number is wrong The credits were given back\.$/);
+
+  const second = await ask();
+  await tap(`wwhy:${second}`);
+  assert.equal(asked(), `Withdrawal ${second}. Reply to this message with the reason for refusing. The player sees it, and gets the credits back.`);
+  await reply(asked(), 'Call me first', 666);
+  assert.match(last().body.text, /Only admins/);
+  assert.equal((await listWithdrawals(db, { id: second }, 1))[0].status, 'PENDING');
+  await reply(asked(), 'Call me first');
+  assert.equal((await listWithdrawals(db, { id: second }, 1))[0].note, 'Call me first');
+  assert.equal(await balance(), 20_000_00);
+
+  // A transaction ID typed as a reply marks it paid with that ID.
+  const third = await ask();
+  await tap(`wref:${third}`);
+  await reply(asked(), ' ft 123 abc ');
+  const [paid] = await listWithdrawals(db, { id: third }, 1);
+  assert.deepEqual([paid.status, paid.reference], ['PAID', 'FT123ABC']);
+  assert.equal(last().body.text, 'Done.');
+});
+
+test('a withdrawal decided on the site or cancelled by the player loses its buttons in the group', async (t) => {
+  const { db, id, admin, calls, tap } = await connected(t);
+  await db.run('UPDATE users SET balance = 20000_00 WHERE id = $1', id);
+  const edits = () => calls.filter((c) => c.method === 'editMessageText');
+  const cancelled = await requestWithdrawal(db, id, { method: 'telebirr', account: '0911223344', credits: 1_000_00 }, NOW);
+  await showWithdrawal(db, cancelled);
+  await cancelWithdrawal(db, id, cancelled, NOW);
+  await closeWithdrawal(db, cancelled);
+  assert.match(edits().at(-1)!.body.text, /CANCELLED by the player/);
+  assert.match(await tap(`wsent:${cancelled}`), /already been paid, refused or cancelled/);
+
+  const paid = await requestWithdrawal(db, id, { method: 'telebirr', account: '0911223344', credits: 1_000_00 }, NOW);
+  await showWithdrawal(db, paid);
+  await markWithdrawalPaid(db, admin, NOW, paid, 'abc');
+  await closeWithdrawal(db, paid, admin.name);
+  assert.match(edits().at(-1)!.body.text, /PAID by Boss\. Transaction ABC\.$/);
+  // Nothing is sent for one that is no longer waiting.
+  const before = calls.length;
+  await showWithdrawal(db, paid);
+  assert.equal(calls.length, before);
 });

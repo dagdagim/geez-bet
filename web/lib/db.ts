@@ -371,6 +371,10 @@ const STEPS: (string | ((db: Queries, now: number) => Promise<void>))[] = [
     ADD CONSTRAINT credit_log_kind_check
       CHECK (kind IN ('START', 'DEPOSIT', 'ADMIN', 'SALE', 'WIN', 'REFUND', 'WITHDRAWAL'));
   `,
+  `
+  -- Where a withdrawal was shown in the Telegram group, so that its buttons can be taken away once it is decided.
+  ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS telegram_chat bigint, ADD COLUMN IF NOT EXISTS telegram_message bigint;
+  `,
 ];
 
 const queries = ({ query }: Connection): Queries => ({

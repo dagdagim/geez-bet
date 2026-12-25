@@ -31,7 +31,8 @@ export default async function WithdrawalsPage({ searchParams }: { searchParams: 
           <>
             <p>
               The credits have already been taken from each player. Send the birr from your own Telebirr or CBE account,
-              then mark it paid. Refusing gives the credits back. {WITHDRAW_CREDITS_PER_BIRR} credits are 1 birr.
+              then mark it paid here or with the buttons in the Telegram group. Refusing gives the credits back.
+              {WITHDRAW_CREDITS_PER_BIRR} credits are 1 birr.
             </p>
             <ul className="payments">
               {waiting.map((w) => <Request key={w.id} withdrawal={w} />)}

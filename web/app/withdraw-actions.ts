@@ -6,7 +6,7 @@ import type { FormState } from '@/app/actions';
 import { getDb } from '@/lib/db';
 import { credits, parseStake } from '@/lib/format';
 import { requirePlayer } from '@/lib/session';
-import { showWithdrawal } from '@/lib/telegram';
+import { closeWithdrawal, showWithdrawal } from '@/lib/telegram';
 import { birrFor, cancelWithdrawal, requestWithdrawal, WithdrawalError } from '@/lib/withdrawals';
 
 const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
@@ -33,7 +33,9 @@ export async function takeBackWithdrawal(_: FormState, form: FormData): Promise<
   const { id } = await requirePlayer();
   const withdrawal = Number(text(form, 'id'));
   try {
-    await cancelWithdrawal(await getDb(), id, Number.isSafeInteger(withdrawal) ? withdrawal : 0, Date.now());
+    const db = await getDb();
+    await cancelWithdrawal(db, id, Number.isSafeInteger(withdrawal) ? withdrawal : 0, Date.now());
+    after(() => closeWithdrawal(db, withdrawal));
   } catch (error) {
     if (error instanceof WithdrawalError) return { error: error.message };
     throw error;

@@ -7,7 +7,7 @@ import { CREDITS_PER_BIRR, imageType, PROMOTION_CREDITS_PER_BIRR, listDeposits, 
 import { credits, parseStake } from './format.ts';
 import { requestOf, waitingRequests, type GameRequest } from './game-access.ts';
 import { GAMES, isGame, type Game } from './games.ts';
-import { listWithdrawals, METHODS } from './withdrawals.ts';
+import { listWithdrawals, markWithdrawalPaid, METHODS, refuseWithdrawal, type Withdrawal } from './withdrawals.ts';
 
 type Admin = { id: number; name: string };
 export type Bot = {
@@ -225,22 +225,51 @@ export async function closeDeposit(db: Queries, id: number, by?: string) {
 
 // ------------------------------------------------------------------ showing withdrawals
 
-/**
- * Tells the group that a player wants birr. There are no buttons: the birr is sent by hand, and then marked paid on
- * the site's Withdrawals page.
- */
-export async function showWithdrawal(db: Db, id: number) {
-  const bot = await getBot(db);
-  const [w] = bot?.group ? await listWithdrawals(db, { id }, 1) : [];
-  if (!bot?.group || w?.status !== 'PENDING') return;
-  const text = [
+const WITHDRAWAL_REASONS = ['The account number is wrong', 'The name on the account does not match', 'Asked for by mistake'];
+
+const getWithdrawal = async (db: Queries, id: number) => (await listWithdrawals(db, { id }, 1)).at(0);
+
+const withdrawalButtons = (w: Withdrawal) =>
+  keyboard([[`Paid: I sent ${credits(w.birr)} birr`, `wpaid:${w.id}`]], [['Refuse', `wno:${w.id}`]]);
+
+function describeWithdrawal(w: Withdrawal, by?: string) {
+  const lines = [
     `Withdrawal ${w.id} from ${w.player}`,
     `Send ${credits(w.birr)} birr by ${METHODS[w.method]} to ${w.account}`,
-    `${credits(w.credits)} credits have been taken from the account.`,
+    `${credits(w.credits)} credits were taken from the account.`,
     '',
-    'Mark it paid on the Withdrawals page once the money is sent.',
-  ].join('\n');
-  await attempt(call(bot.token, 'sendMessage', { chat_id: bot.group, text }));
+  ];
+  const who = by ? ` by ${by}` : '';
+  if (w.status === 'PENDING') lines.push('Send the money from your own account first, then tap Paid.');
+  else if (w.status === 'PAID') lines.push(`PAID${who}.${w.reference ? ` Transaction ${w.reference}.` : ''}`);
+  else if (w.status === 'REFUSED') lines.push(`REFUSED${who}. ${w.note} The credits were given back.`);
+  else lines.push('CANCELLED by the player. The credits were given back.');
+  return lines.join('\n');
+}
+
+/** Shows a new withdrawal in the group, if there is one, with buttons to mark it paid or refuse it. */
+export async function showWithdrawal(db: Db, id: number) {
+  const bot = await getBot(db);
+  const w = bot?.group ? await getWithdrawal(db, id) : undefined;
+  if (!bot?.group || w?.status !== 'PENDING') return;
+  const group = bot.group;
+  await attempt((async () => {
+    const sent = await call(bot.token, 'sendMessage', { chat_id: group, text: describeWithdrawal(w), reply_markup: withdrawalButtons(w) });
+    await db.run('UPDATE withdrawals SET telegram_chat = $1, telegram_message = $2 WHERE id = $3', group, sent.message_id, id);
+    // It may have been decided or cancelled while this was on its way.
+    if ((await getWithdrawal(db, id))?.status !== 'PENDING') await closeWithdrawal(db, id);
+  })());
+}
+
+/** Takes the buttons away once it is paid, refused or cancelled, and says which. */
+export async function closeWithdrawal(db: Queries, id: number, by?: string) {
+  const bot = await getBot(db);
+  const place = await db.get('SELECT telegram_chat, telegram_message FROM withdrawals WHERE id = $1 AND telegram_message IS NOT NULL', id);
+  const w = await getWithdrawal(db, id);
+  if (!bot || !place || !w || w.status === 'PENDING') return;
+  await attempt(call(bot.token, 'editMessageText', {
+    chat_id: place.telegram_chat, message_id: place.telegram_message, text: describeWithdrawal(w, w.decidedBy ?? by),
+  }));
 }
 
 // ------------------------------------------------------------------ showing requests to sell a game
@@ -310,16 +339,31 @@ export async function handleUpdate(db: Db, update: any, now: number) {
     if (connected === bot.group) return;
     // A new group starts with what is already waiting.
     for (const { id } of await listDeposits(db, { waiting: true }, 20)) await showDeposit(db, id);
+    for (const { id } of await listWithdrawals(db, { waiting: true }, 20)) await showWithdrawal(db, id);
     for (const { id, game } of (await waitingRequests(db)).slice(0, 20)) await showRequest(db, id, game);
     return;
   }
 
   const question = message.reply_to_message;
   if (!text || message.chat.id !== bot.group || String(question?.from?.id) !== bot.token.split(':')[0]) return;
+  const withdrawal = /^Withdrawal (\d+)\. Reply to this message with (.*)/.exec(question.text ?? '');
   const asked = /^Payment (\d+)\. Reply to this message with (.*)/.exec(question.text ?? '');
-  if (!asked) return;
+  if (!asked && !withdrawal) return;
   const admin = await adminOf(db, message.from?.id ?? 0);
   if (!admin) return say(NOT_ADMIN);
+  if (withdrawal) {
+    const id = Number(withdrawal[1]);
+    try {
+      if (withdrawal[2].includes('reason')) await refuseWithdrawal(db, admin, now, id, text.slice(0, 200));
+      else await markWithdrawalPaid(db, admin, now, id, text);
+    } catch (error) {
+      if (!(error instanceof AdminError)) throw error;
+      return say(error.message);
+    }
+    await closeWithdrawal(db, id, admin.name);
+    return say('Done.');
+  }
+  if (!asked) return;
   const id = Number(asked[1]);
   try {
     if (asked[2].includes('reason')) await refuseDeposit(db, admin, now, id, text.slice(0, 200));
@@ -364,6 +408,7 @@ async function handleTap(db: Db, bot: Bot, tap: any, now: number) {
     await closeRequest(db, id, what, admin.name);
     return answer();
   }
+  if (WITHDRAWAL_TAPS.has(what)) return tapWithdrawal(db, bot, tap, admin, what, id, choice, now, answer);
   const deposit = Number.isSafeInteger(id) ? await getDeposit(db, id) : undefined;
   if (!deposit) return answer('That payment no longer exists.');
   if (deposit.status !== 'PENDING') {
@@ -404,6 +449,54 @@ async function handleTap(db: Db, bot: Bot, tap: any, now: number) {
     } else if (what === 'for' && REASONS[Number(choice)]) {
       await refuseDeposit(db, admin, now, id, REASONS[Number(choice)]);
       await closeDeposit(db, id, admin.name);
+    }
+  } catch (error) {
+    if (!(error instanceof AdminError)) throw error;
+    return answer(error.message);
+  }
+  return answer();
+}
+
+const WITHDRAWAL_TAPS = new Set(['wpaid', 'wsent', 'wref', 'wno', 'wfor', 'wwhy', 'wback']);
+
+async function tapWithdrawal(
+  db: Db, bot: Bot, tap: any, admin: Admin, what: string, id: number, choice: string, now: number,
+  answer: (text?: string) => Promise<void>,
+) {
+  const w = Number.isSafeInteger(id) ? await getWithdrawal(db, id) : undefined;
+  if (!w) return answer('That withdrawal no longer exists.');
+  if (w.status !== 'PENDING') {
+    await closeWithdrawal(db, id);
+    return answer('That withdrawal has already been paid, refused or cancelled.');
+  }
+  const chat = tap.message.chat.id;
+  const show = (reply_markup: object) =>
+    attempt(call(bot.token, 'editMessageReplyMarkup', { chat_id: chat, message_id: tap.message.message_id, reply_markup }));
+  const ask = (wanted: string) =>
+    attempt(call(bot.token, 'sendMessage', {
+      chat_id: chat, text: `Withdrawal ${id}. Reply to this message with ${wanted}`, reply_markup: { force_reply: true },
+      reply_parameters: { message_id: tap.message.message_id, allow_sending_without_reply: true },
+    }));
+  const back: Button[] = [['Back', `wback:${id}`]];
+  try {
+    // Paid asks again, so that a slip of the finger doesn't close one that hasn't been sent.
+    if (what === 'wpaid') {
+      await show(keyboard(
+        [[`Yes, I sent ${credits(w.birr)} birr to ${w.account}`, `wsent:${id}`]], [['Yes, and give the transaction ID', `wref:${id}`]], back,
+      ));
+    } else if (what === 'wno') {
+      await show(keyboard(
+        ...WITHDRAWAL_REASONS.map((reason, i): Button[] => [[reason, `wfor:${id}:${i}`]]), [['Another reason', `wwhy:${id}`]], back,
+      ));
+    } else if (what === 'wback') await show(withdrawalButtons(w));
+    else if (what === 'wref') await ask('the transaction ID of your transfer.');
+    else if (what === 'wwhy') await ask('the reason for refusing. The player sees it, and gets the credits back.');
+    else if (what === 'wsent') {
+      await markWithdrawalPaid(db, admin, now, id, '');
+      await closeWithdrawal(db, id, admin.name);
+    } else if (what === 'wfor' && WITHDRAWAL_REASONS[Number(choice)]) {
+      await refuseWithdrawal(db, admin, now, id, WITHDRAWAL_REASONS[Number(choice)]);
+      await closeWithdrawal(db, id, admin.name);
     }
   } catch (error) {
     if (!(error instanceof AdminError)) throw error;
