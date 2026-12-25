@@ -31,7 +31,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <AdminNav
           waiting={{ Payments: await countWaiting(db), Withdrawals: await countWaitingWithdrawals(db), Requests: await countRequests(db) }}
         />
-        
+        <main className="page">
+          {(await testModeOn(db)) && (
+            <p className="notice test-banner" role="status">
+              Fix the Risk <Link href="/admin/test">Test page</Link>
+            </p>
+          )}
+          {children}
+        </main>
       </div>
     </>
   );
