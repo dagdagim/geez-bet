@@ -5,17 +5,24 @@ import { headers } from 'next/headers';
 import { after } from 'next/server';
 import type { FormState } from '@/app/actions';
 import type { Role } from '@/lib/accounts';
+import { BetError, getRace } from '@/lib/betting';
+import { isCard, bingoIdAt } from '@/lib/bingo-rules';
 import {
   acceptDeposit, addAccount, addPayAccount, addPhonePayment, idOfName, editPayAccount, removePayAccount, adjustBalance, AdminError, newPassword, refuseDeposit, saveAnimal, setBlocked, setHouse, setKeno, setOdds,
   setAccess, setBingo, setPaused, setRole, setRules, setSpin, voidBet, voidBingo, voidDraw, voidRace, voidSpin,
 } from '@/lib/admin';
-import { getDb, type Db } from '@/lib/db';
+import { getDb, getTestDb, type Db } from '@/lib/db';
 import { isGame } from '@/lib/games';
 import { parseStake } from '@/lib/format';
+import { drawIdAt, NUMBERS } from '@/lib/keno-rules';
 import { requireAdmin } from '@/lib/session';
-import { ALL_SPORTS, SPORTS, type Sport } from '@/lib/sports';
+import { ALL_SPORTS, numberOf, SPORTS, type Sport } from '@/lib/sports';
+import { raceIdAt } from '@/lib/schedule';
+import { spinIdAt } from '@/lib/spin-rules';
+import { sellBingo, sellKeno, sellSpin, sellTicket } from '@/lib/tickets';
+import { ensureSandboxShop } from '@/lib/test-sandbox';
 import { closeDeposit, closeRequest, connectBot, removeBot, sendTest } from '@/lib/telegram';
-import { setTestMode } from '@/lib/test-mode';
+import { setSandboxTestMode, testSandboxOn } from '@/lib/test-mode';
 
 type Admin = { id: number; name: string };
 
@@ -28,6 +35,18 @@ async function run(work: (db: Db, admin: Admin, now: number) => string | Promise
     return { message, at: Date.now() };
   } catch (error) {
     if (error instanceof AdminError) return { error: error.message };
+    throw error;
+  }
+}
+
+async function runSandbox(work: (db: Db, admin: Admin, now: number) => string | Promise<string>): Promise<FormState> {
+  const admin = await requireAdmin();
+  try {
+    const message = await work(await getTestDb(), admin, Date.now());
+    refresh();
+    return { message, at: Date.now() };
+  } catch (error) {
+    if (error instanceof AdminError || error instanceof BetError) return { error: error.message };
     throw error;
   }
 }
@@ -238,8 +257,69 @@ export async function refundBet(_: FormState, form: FormData) {
   return run((db, admin, now) => voidBet(db, admin, now, id(form)));
 }
 
-// ------------------------------------------------------------------ test mode: never on the live site, see lib/test-mode
+// ------------------------------------------------------------------ isolated test sandbox
 
 export async function switchTestMode(_: FormState, form: FormData) {
-  return run((db, admin, now) => setTestMode(db, admin, now, text(form, 'on') === 'yes'));
+  return runSandbox((db, admin, now) => setSandboxTestMode(db, admin, now, text(form, 'on') === 'yes'));
+}
+
+type SandboxLine = { pick: number; stake: number };
+function sandboxLines(form: FormData): SandboxLine[] {
+  const values = text(form, 'lines').split(/[,\n;]/).map((value) => value.trim()).filter(Boolean);
+  if (values.length === 0 || values.length > 8) throw new AdminError('Enter between 1 and 8 picks as number:stake, for example 1:10.00.');
+  return values.map((value) => {
+    const [pickText, stakeText, extra] = value.split(':').map((part) => part.trim());
+    const pick = Number(pickText);
+    const stake = parseStake(stakeText ?? '');
+    if (extra !== undefined || !Number.isSafeInteger(pick) || stake === null || stake <= 0) {
+      throw new AdminError(`Invalid pick "${value}". Use a whole number and a positive stake, such as 1:10.00.`);
+    }
+    return { pick, stake };
+  });
+}
+
+export async function sellSandboxTicket(_: FormState, form: FormData) {
+  return runSandbox(async (db, _admin, now) => {
+    if (!(await testSandboxOn(db))) throw new AdminError('Turn on test mode before creating sandbox tickets.');
+    const game = text(form, 'game');
+    const lines = sandboxLines(form);
+    const shopId = await ensureSandboxShop(db, now);
+    if (ALL_SPORTS.some((sport) => sport === game)) {
+      const sport = game as Sport;
+      const raceId = await raceIdAt(db, sport, now);
+      if (raceId === null) throw new AdminError('There is no race available for this sport right now.');
+      const race = await getRace(db, raceId);
+      const bets = lines.map(({ pick, stake }) => {
+        const runner = race.runners.find((candidate) => numberOf(candidate) === pick);
+        if (!runner) throw new AdminError(`There is no runner numbered ${pick} in this race.`);
+        return { type: 'WIN' as const, first: runner.trap, second: null, stake };
+      });
+      const ticket = await sellTicket(db, shopId, raceId, bets, now, true);
+      return `TEST TICKET ${ticket.code}: ${ticket.event}.`;
+    }
+
+    if (game === 'keno') {
+      if (lines.some(({ pick }) => pick < 1 || pick > NUMBERS)) {
+        throw new AdminError(`Keno numbers must be between 1 and ${NUMBERS}.`);
+      }
+      const ticket = await sellKeno(db, shopId, drawIdAt(now), lines.map(({ pick, stake }) => ({ picks: [pick], stake })), now, true);
+      return `TEST TICKET ${ticket.code}: ${ticket.event}.`;
+    }
+    if (game === 'spin') {
+      if (lines.some(({ pick }) => pick < 0 || pick > 36)) throw new AdminError('Spin numbers must be between 0 and 36.');
+      const ticket = await sellSpin(
+        db, shopId, spinIdAt(now), lines.map(({ pick, stake }) => ({ spot: `N${pick}` as const, stake })), now, true,
+      );
+      return `TEST TICKET ${ticket.code}: ${ticket.event}.`;
+    }
+    if (game === 'bingo') {
+      const tickets = lines.map(({ pick, stake }) => {
+        if (!isCard(pick)) throw new AdminError(`Bingo card ${pick} does not exist.`);
+        return { card: pick, stake };
+      });
+      const ticket = await sellBingo(db, shopId, bingoIdAt(now), tickets, now, true);
+      return `TEST TICKET ${ticket.code}: ${ticket.event}.`;
+    }
+    throw new AdminError('Choose a game.');
+  });
 }

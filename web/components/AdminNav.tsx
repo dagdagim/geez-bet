@@ -11,12 +11,11 @@ const LINKS = [
 ];
 
 /**
- * `waiting` is how many requests are waiting for an answer, by the name of the link. `test` adds the Test page, only on a
- * copy of the site where test mode can work: never on the live site.
+ * `waiting` is how many requests are waiting for an answer, by the name of the link. `test` adds the isolated admin sandbox.
  */
 export function AdminNav({ waiting, test }: { waiting: Record<string, number>; test: boolean }) {
   const path = usePathname();
-  const links = test ? [...LINKS, ['/admin/test', 'Test']] : LINKS;
+  const links = test ? [...LINKS, ['/admin/test', 'Test sandbox']] : LINKS;
   return (
     <nav className="admin-nav" aria-label="Admin">
       {links.map(([href, label]) => {

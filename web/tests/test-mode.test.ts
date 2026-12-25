@@ -11,9 +11,11 @@ import { raceIdAt, scheduleOf } from '../lib/schedule.ts';
 import { getSpin, keepSpin } from '../lib/spin.ts';
 import { spinIdAt, spinSchedule } from '../lib/spin-rules.ts';
 import {
-  applyAutomaticTestPicks, listTestPicks, pickLeastStaked, setTestMode, testModeLock, testModeOn,
+  applyAutomaticTestPicks, listTestPicks, pickLeastStaked, setSandboxTestMode, setTestMode, testModeLock, testModeOn,
+  testSandboxOn,
 } from '../lib/test-mode.ts';
-import { registerTestEvent } from '../lib/test-mode-state.ts';
+import { registerTestEvent, testSandboxAvailable } from '../lib/test-mode-state.ts';
+import { ensureSandboxShop } from '../lib/test-sandbox.ts';
 import { sellTicket } from '../lib/tickets.ts';
 import { testDatabase } from './helpers.ts';
 
@@ -66,6 +68,9 @@ test('test mode stays locked on the live site, without the flag, and with a data
   assert.match(testModeLock({ ...OPEN, DATABASE_URL: 'postgres://me:pw@db.example.com/greyhouse' })!, /on this computer/);
   assert.match(testModeLock({ ...OPEN, DATABASE_URL: 'postgres://me:pw@localhost.example.com/x' })!, /on this computer/);
   assert.match(testModeLock({ ...OPEN, DATABASE_URL: '' })!, /on this computer/);
+  assert.equal(testSandboxAvailable({ VERCEL: '1' }), true);
+  assert.equal(testSandboxAvailable(OPEN), true);
+  assert.equal(testSandboxAvailable({}), false);
 });
 
 test('test mode is off until an admin turns it on, and a shut lock keeps it off', async () => {
@@ -92,6 +97,34 @@ test('the system picks randomly among outcomes tied for the lowest stake, includ
   const zeroes = pickLeastStaked([1, 2, 3], new Map([[1, 50]]), 2, () => 0);
   assert.deepEqual(new Set(zeroes), new Set([2, 3]));
   assert.throws(() => pickLeastStaked([1], new Map(), 2), RangeError);
+});
+
+test('the live sandbox picks only inside its separate database and remains available behind the production lock', async () => {
+  const live = await testDatabase();
+  const sandbox = await testDatabase();
+  const now = Date.now();
+  const LIVE = { ...OPEN, VERCEL: '1' };
+  const admin = { id: (await createUser(sandbox, 'Sandbox_Admin', 'correct horse', now))!, name: 'Sandbox_Admin' };
+  await setSandboxTestMode(sandbox, admin, now, true);
+  const shop = await ensureSandboxShop(sandbox, now);
+  const { id, schedule, now: saleAt } = await openRace(sandbox, now);
+  const race = await getRace(sandbox, id);
+  const stakedRunner = race.runners[0];
+  const ticket = await sellTicket(
+    sandbox, shop, id, [{ type: 'WIN', first: stakedRunner.trap, second: null, stake: 1000 }], saleAt, true,
+  );
+  assert.equal(ticket.test, true);
+  assert.equal(await testSandboxOn(sandbox), true);
+  assert.equal(await testModeOn(sandbox, LIVE), false);
+  assert.equal(await testModeOn(live, LIVE), false);
+
+  const liveRaceBefore = (await getRace(live, id)).result.order;
+  await applyAutomaticTestPicks(sandbox, schedule.startsAt, LIVE, true);
+  await applyAutomaticTestPicks(live, schedule.startsAt, LIVE);
+  assert.notEqual((await getRace(sandbox, id)).result.order[0], stakedRunner.trap);
+  assert.deepEqual((await getRace(live, id)).result.order, liveRaceBefore);
+  assert.equal((await listTestPicks(sandbox)).length, 1);
+  assert.deepEqual(await listTestPicks(live), []);
 });
 
 test('race results are picked after betting closes, marked as test, and logged; test events reject sales when mode is off', async () =>

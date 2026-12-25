@@ -17,9 +17,19 @@ export function testModeLock(env: TestModeEnv = process.env): string | null {
   return null;
 }
 
+/** The live site exposes only a separate-schema sandbox to admins; local copies use the existing lock. */
+export function testSandboxAvailable(env: TestModeEnv = process.env) {
+  return Boolean(env.VERCEL) || testModeLock(env) === null;
+}
+
 /** Whether the switch is on. Off until an admin turns it on, and always off where the locks are shut. */
 export async function testModeOn(db: Queries, env: TestModeEnv = process.env) {
   if (testModeLock(env)) return false;
+  return (await db.get("SELECT value FROM settings WHERE key = 'test_mode'"))?.value === 'on';
+}
+
+/** The isolated sandbox switch is independent from the production test-mode lock. */
+export async function testSandboxOn(db: Queries) {
   return (await db.get("SELECT value FROM settings WHERE key = 'test_mode'"))?.value === 'on';
 }
 
@@ -28,10 +38,10 @@ export async function testModeOn(db: Queries, env: TestModeEnv = process.env) {
  * even if the switch is turned off; no ordinary ticket may be added to it while the switch is off.
  */
 export async function registerTestEvent(
-  db: Queries, kind: TestEventKind, id: number, env: TestModeEnv = process.env,
+  db: Queries, kind: TestEventKind, id: number, env: TestModeEnv = process.env, sandbox = false,
 ): Promise<{ test: boolean; locked: boolean }> {
   const marked = Boolean(await db.get('SELECT 1 FROM test_events WHERE kind = $1 AND id = $2', kind, id));
-  const on = await testModeOn(db, env);
+  const on = sandbox ? await testSandboxOn(db) : await testModeOn(db, env);
   if (!on) return { test: false, locked: marked };
   if (marked) return { test: true, locked: false };
 
