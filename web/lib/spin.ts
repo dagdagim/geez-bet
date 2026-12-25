@@ -10,7 +10,7 @@ export type Spin = {
   /** Where the ball stopped: 0 to 36. */
   number: number;
   seed: string;
-  /** Set when the system picked the result in test mode, on a copy of the site that is not the live one. */
+  /** Set when the system picked the result in test mode. */
   test?: boolean;
   /** SHA-256 of the seed. Shown before the spin; the seed is shown once it is over. */
   hash: string;

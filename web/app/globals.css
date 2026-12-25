@@ -925,7 +925,7 @@ input[type='file']:not([type='checkbox']) { padding: 9px 12px; }
   .cashier-go { margin-top: 4px; }
 }
 
-/* Test mode: only on a test copy of the site, never the live one. Hard to miss on purpose. */
+/* Test mode banner on admin pages. */
 .test-banner { background: #fde047; color: #1c1917; border: 2px dashed #1c1917; margin: 12px 0; }
 .test-banner a { color: inherit; }
 .test-mark { color: #92400e; font-weight: 600; }

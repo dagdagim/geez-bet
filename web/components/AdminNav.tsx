@@ -8,17 +8,15 @@ const LINKS = [
   ['/admin/races', 'Dog races'], ['/admin/dogs', 'Dogs'], ['/admin/horse-races', 'Horse races'], ['/admin/horses', 'Horses'],
   ['/admin/motorbike-races', 'Motorbike races'], ['/admin/riders', 'Riders'], ['/admin/car-races', 'Car races'], ['/admin/drivers', 'Drivers'],
   ['/admin/keno', 'Keno'], ['/admin/spin', 'Spin'], ['/admin/bingo', 'Bingo'], ['/admin/bets', 'Bets'], ['/admin/settings', 'Settings'], ['/admin/log', 'Log'],
+  ['/admin/test', 'Test'],
 ];
 
-/**
- * `waiting` is how many requests are waiting for an answer, by the name of the link. `test` adds the isolated admin sandbox.
- */
-export function AdminNav({ waiting, test }: { waiting: Record<string, number>; test: boolean }) {
+/** `waiting` is how many requests are waiting for an answer, by the name of the link. */
+export function AdminNav({ waiting }: { waiting: Record<string, number> }) {
   const path = usePathname();
-  const links = test ? [...LINKS, ['/admin/test', 'Test sandbox']] : LINKS;
   return (
     <nav className="admin-nav" aria-label="Admin">
-      {links.map(([href, label]) => {
+      {LINKS.map(([href, label]) => {
         const active = href === '/admin' ? path === href : path.startsWith(href);
         return (
           <Link key={href} href={href} aria-current={active ? 'page' : undefined}>

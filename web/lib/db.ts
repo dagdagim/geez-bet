@@ -7,7 +7,6 @@ import { changeRules, nextRules } from './schedule.ts';
 import { ALL_SPORTS, SPORTS } from './sports.ts';
 
 type Row = Record<string, unknown>;
-const TEST_SCHEMA = 'geez_test';
 
 /** Asks the database. Values go in as $1, $2 and so on, never into the text itself. */
 export interface Queries {
@@ -31,7 +30,6 @@ export type Connection = { query(sql: string, values?: unknown[]): Promise<{ row
 export type Source = Connection & {
   use<T>(work: (connection: Connection) => Promise<T>): Promise<T>;
   close(): Promise<void>;
-  transactionLock?: number;
 };
 
 // Each step runs once per database, in order. Add new steps at the end and never edit an old one.
@@ -364,7 +362,7 @@ export async function openDatabase(source: Source): Promise<Db> {
     source.use(async (connection) => {
       await connection.query('BEGIN');
       try {
-        await connection.query('SELECT pg_advisory_xact_lock($1)', [source.transactionLock ?? 4739]);
+        await connection.query('SELECT pg_advisory_xact_lock(4739)'); // one at a time, until the end of the transaction
         const value = await work(connection);
         await connection.query('COMMIT');
         return value;
@@ -419,38 +417,14 @@ export async function raceSecret(db: Queries) {
 pg.types.setTypeParser(pg.types.builtins.INT8, Number);
 pg.types.setTypeParser(pg.types.builtins.NUMERIC, Number);
 
-export function postgres(url: string, schema?: typeof TEST_SCHEMA): Source {
-  const pool = new pg.Pool({
-    connectionString: url, max: 5, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10_000,
-  });
+export function postgres(url: string): Source {
+  const pool = new pg.Pool({ connectionString: url, max: 5, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10_000 });
   pool.on('error', (error) => console.error('An idle database connection was lost:', error.message));
   attachDatabasePool(pool); // closes idle connections before Vercel puts the server to sleep
-  const resultOf = (result: pg.QueryResult): { rows: Row[]; count: number } => ({
-    rows: result.rows ?? [], count: result.rowCount ?? 0,
-  });
-  const asks = (on: pg.Pool | pg.PoolClient, inTransaction = false): Connection => ({
+  const asks = (on: pg.Pool | pg.PoolClient): Connection => ({
     async query(sql, values) {
-      const ask = () => on.query(values?.length ? { text: sql, values } : sql);
-      if (!schema) return resultOf(await ask());
-      if (inTransaction) {
-        const result = await ask();
-        if (/^\s*BEGIN\b/i.test(sql)) await on.query(`SET LOCAL search_path TO ${schema}`);
-        return resultOf(result);
-      }
-
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        await client.query(`SET LOCAL search_path TO ${schema}`);
-        const result = await client.query(values?.length ? { text: sql, values } : sql);
-        await client.query('COMMIT');
-        return resultOf(result);
-      } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw error;
-      } finally {
-        client.release();
-      }
+      const result = await on.query(values?.length ? { text: sql, values } : sql);
+      return { rows: result.rows ?? [], count: result.rowCount ?? 0 };
     },
   });
   return {
@@ -461,19 +435,18 @@ export function postgres(url: string, schema?: typeof TEST_SCHEMA): Source {
       const lost = () => (broken = true);
       client.on('error', lost);
       try {
-        return await work(asks(client, Boolean(schema)));
+        return await work(asks(client));
       } finally {
         client.off('error', lost);
         client.release(broken);
       }
     },
-    ...(schema && { transactionLock: 4740 }),
     close: () => pool.end(),
   };
 }
 
 // Kept on globalThis so that hot reloads in development reuse the connections.
-const store = globalThis as typeof globalThis & { greyhouseDb?: Promise<Db>; greyhouseTestDb?: Promise<Db> };
+const store = globalThis as typeof globalThis & { greyhouseDb?: Promise<Db> };
 
 export function getDb() {
   if (!store.greyhouseDb) {
@@ -483,24 +456,4 @@ export function getDb() {
     store.greyhouseDb.catch(() => (store.greyhouseDb = undefined)); // try again next time
   }
   return store.greyhouseDb;
-}
-
-/** A full sandbox copy in its own database schema, never sharing real shop data or results. */
-export function getTestDb() {
-  if (!store.greyhouseTestDb) {
-    const url = process.env.DATABASE_URL;
-    if (!url) throw new Error('Set DATABASE_URL to the address of a PostgreSQL database. See README.md.');
-    store.greyhouseTestDb = (async () => {
-      await (await getDb()).run(`CREATE SCHEMA IF NOT EXISTS ${TEST_SCHEMA}`);
-      const source = postgres(url, TEST_SCHEMA);
-      try {
-        return await openDatabase(source);
-      } catch (error) {
-        await source.close();
-        throw error;
-      }
-    })();
-    store.greyhouseTestDb.catch(() => (store.greyhouseTestDb = undefined));
-  }
-  return store.greyhouseTestDb;
 }

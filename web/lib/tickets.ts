@@ -58,14 +58,13 @@ export type Ticket = {
   /** Cash for the customer: still to be handed over, or handed over already. */
   due: number;
   paidOn: string | null;
-  /** On a race or draw marked as a test event. Never on the live site. */
+  /** On a race or draw marked as a test event. */
   test: boolean;
 };
 
-async function markTestEvent(db: Queries, kind: 'race' | 'draw', id: number, sandbox = false) {
-  const state = await registerTestEvent(db, kind, id, process.env, sandbox);
+async function markTestEvent(db: Queries, kind: 'race' | 'draw', id: number) {
+  const state = await registerTestEvent(db, kind, id);
   if (state.locked) throw new BetError('Test mode is off. This test event cannot take more tickets.');
-  if (sandbox && !state.test) throw new BetError('This event already has a ticket from before test mode was turned on. Use the next event.');
 }
 
 function countLines(lines: unknown[]) {
@@ -90,14 +89,14 @@ async function makeTicket(
 }
 
 export async function sellTicket(
-  db: Db, userId: number, raceId: number, lines: (Selection & { stake: number; seen?: number })[], now: number, sandbox = false,
+  db: Db, userId: number, raceId: number, lines: (Selection & { stake: number; seen?: number })[], now: number,
 ) {
   countLines(lines);
   const code = await db.transaction(async (db) => {
     const sport = sportOf(raceId);
     if (sport !== 'dogs') await mustBeAllowed(db, userId, sport);
     const { race, bets } = await checkBets(db, raceId, lines, now, userId);
-    await markTestEvent(db, 'race', raceId, sandbox);
+    await markTestEvent(db, 'race', raceId);
     await keepRace(db, race);
     const ticket = await makeTicket(db, userId, 'race_id', raceId, bets, now);
     await recordBets(db, userId, raceId, ticket.id, now, bets);
@@ -106,12 +105,12 @@ export async function sellTicket(
   return findTicket(db, userId, code, now);
 }
 
-export async function sellKeno(db: Db, userId: number, drawId: number, lines: KenoLine[], now: number, sandbox = false) {
+export async function sellKeno(db: Db, userId: number, drawId: number, lines: KenoLine[], now: number) {
   countLines(lines);
   const code = await db.transaction(async (db) => {
     await mustBeAllowed(db, userId, 'keno');
     const { draw, lines: bets } = await checkKeno(db, drawId, lines, now);
-    await markTestEvent(db, 'draw', drawId, sandbox);
+    await markTestEvent(db, 'draw', drawId);
     await keepDraw(db, draw);
     const ticket = await makeTicket(db, userId, 'draw_id', drawId, bets, now);
     await recordKeno(db, userId, drawId, ticket.id, now, bets);
@@ -121,13 +120,13 @@ export async function sellKeno(db: Db, userId: number, drawId: number, lines: Ke
 }
 
 export async function sellSpin(
-  db: Db, userId: number, spinId: number, lines: (SpinLine & { seen?: number })[], now: number, sandbox = false,
+  db: Db, userId: number, spinId: number, lines: (SpinLine & { seen?: number })[], now: number,
 ) {
   countLines(lines);
   const code = await db.transaction(async (db) => {
     await mustBeAllowed(db, userId, 'spin');
     const { spin, lines: bets } = await checkSpin(db, spinId, lines, now, userId);
-    await markTestEvent(db, 'draw', spinId, sandbox);
+    await markTestEvent(db, 'draw', spinId);
     await keepSpin(db, spin);
     const ticket = await makeTicket(db, userId, 'draw_id', spinId, bets, now);
     await recordSpin(db, userId, spinId, ticket.id, now, bets);
@@ -136,12 +135,12 @@ export async function sellSpin(
   return findTicket(db, userId, code, now);
 }
 
-export async function sellBingo(db: Db, userId: number, drawId: number, lines: BingoLine[], now: number, sandbox = false) {
+export async function sellBingo(db: Db, userId: number, drawId: number, lines: BingoLine[], now: number) {
   countLines(lines);
   const code = await db.transaction(async (db) => {
     await mustBeAllowed(db, userId, 'bingo');
     const { draw, lines: bets } = await checkBingo(db, drawId, lines, now);
-    await markTestEvent(db, 'draw', drawId, sandbox);
+    await markTestEvent(db, 'draw', drawId);
     await keepBingo(db, draw);
     const ticket = await makeTicket(db, userId, 'draw_id', drawId, bets, now);
     await recordBingo(db, userId, drawId, ticket.id, now, bets);

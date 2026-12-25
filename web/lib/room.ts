@@ -29,7 +29,7 @@ export type Room = Schedule & {
   exacta: PairPrice[];
   trifecta?: number[];
   hash: string;
-  /** The system picked the result in test mode. Never on the live site. */
+  /** The system picked the result in test mode. */
   test: boolean;
   seconds: number;
   /** Running speed in percent. */
@@ -104,7 +104,7 @@ export type KenoRoom = Schedule & {
   /** What each bet pays. See payTable in lib/keno-rules.ts. */
   pays: number[][];
   hash: string;
-  /** The system picked the result in test mode. Never on the live site. */
+  /** The system picked the result in test mode. */
   test: boolean;
   /** In the order they come out. Null until the draw starts. */
   result: number[] | null;
@@ -157,7 +157,7 @@ export type SpinRoom = Schedule & {
   id: number;
   number: number;
   hash: string;
-  /** The system picked the result in test mode. Never on the live site. */
+  /** The system picked the result in test mode. */
   test: boolean;
   /** Where the ball stops. Null until the spin starts. */
   result: number | null;
@@ -227,7 +227,7 @@ export type BingoRoom = Schedule & {
   /** What a card pays by lines completed. See bingoPays in lib/bingo-rules.ts. */
   pays: number[];
   hash: string;
-  /** The system picked the result in test mode. Never on the live site. */
+  /** The system picked the result in test mode. */
   test: boolean;
   /** The balls in the order they come out. Null until the draw starts. */
   result: number[] | null;

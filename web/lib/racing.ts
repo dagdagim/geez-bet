@@ -143,7 +143,7 @@ export type Race = {
   /** Races with a trifecta only: the odds for every first three, in the order of firstThrees. */
   trifecta?: number[];
   seed: string;
-  /** Set when the system picked the result in test mode, on a copy of the site that is not the live one. */
+  /** Set when the system picked the result in test mode. */
   test?: boolean;
   /** SHA-256 of the seed. Shown before the race; the seed is shown once it starts. */
   hash: string;

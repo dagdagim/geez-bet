@@ -8,31 +8,19 @@ import type { Race } from './racing.ts';
 import { numberOf, raceName } from './sports.ts';
 import { scheduleOf } from './schedule.ts';
 import { isSpin, spinSchedule } from './spin-rules.ts';
-import { testModeLock, testModeOn, testSandboxOn, type TestModeEnv } from './test-mode-state.ts';
+import { testModeOn } from './test-mode-state.ts';
 import { listTestPicks, type Kind, type TestPick } from './test-picks.ts';
 
-export { listTestPicks, type Kind, type TestPick, testModeLock, testModeOn, testSandboxOn };
+export { listTestPicks, type Kind, type TestPick, testModeOn };
 
 type Admin = { id: number; name: string };
 
-export async function setTestMode(db: Db, admin: Admin, now: number, on: boolean, env: TestModeEnv = process.env) {
-  const lock = testModeLock(env);
-  if (lock) throw new AdminError(lock);
+export async function setTestMode(db: Db, admin: Admin, now: number, on: boolean) {
   return act(db, admin, now, async (db) => {
     await db.run(
       "INSERT INTO settings VALUES ('test_mode', $1) ON CONFLICT (key) DO UPDATE SET value = $1", on ? 'on' : 'off',
     );
     return on ? 'TEST MODE: turned on.' : 'TEST MODE: turned off.';
-  });
-}
-
-/** Turns the isolated sandbox switch on or off, without changing production settings. */
-export async function setSandboxTestMode(db: Db, admin: Admin, now: number, on: boolean) {
-  return act(db, admin, now, async (db) => {
-    await db.run(
-      "INSERT INTO settings VALUES ('test_mode', $1) ON CONFLICT (key) DO UPDATE SET value = $1", on ? 'on' : 'off',
-    );
-    return on ? 'TEST SANDBOX: turned on.' : 'TEST SANDBOX: turned off.';
   });
 }
 
@@ -133,15 +121,15 @@ async function pickDraw(db: Queries, id: number, data: Record<string, unknown>, 
  * Fixes each marked event's result immediately before it can first be shown or settled. The event marker is written with
  * the first test ticket, so ordinary shop events are never candidates, even if test mode is later switched off.
  */
-export async function applyAutomaticTestPicks(db: Db, now: number, env: TestModeEnv = process.env, sandbox = false) {
-  if (!sandbox && testModeLock(env)) return;
+export async function applyAutomaticTestPicks(db: Db, now: number) {
+  const pending = (q: Queries) => q.all(
+    `SELECT e.kind, e.id FROM test_events e
+     WHERE NOT EXISTS (SELECT 1 FROM test_picks p WHERE p.kind = e.kind AND p.id = e.id)
+     ORDER BY e.at, e.kind, e.id`,
+  );
+  if ((await pending(db)).length === 0) return;
   await db.transaction(async (tx) => {
-    const events = await tx.all(
-      `SELECT e.kind, e.id FROM test_events e
-       WHERE NOT EXISTS (SELECT 1 FROM test_picks p WHERE p.kind = e.kind AND p.id = e.id)
-       ORDER BY e.at, e.kind, e.id`,
-    );
-    for (const event of events) {
+    for (const event of await pending(tx)) {
       const kind = String(event.kind) as Kind;
       const id = Number(event.id);
       const table = kind === 'race' ? 'races' : 'draws';
