@@ -1,6 +1,7 @@
 import { barcode } from '@/lib/barcode';
 import { LETTERS, TIER_NAME } from '@/lib/bingo-rules';
 import { BET_TYPE, credits, decimal } from '@/lib/format';
+import { MODULE, QUIET_ZONE, slipWidth } from '@/lib/paper-width';
 import { payout } from '@/lib/payout';
 import { spotName } from '@/lib/spin-rules';
 import { runnersOf, sportOf, SPORTS } from '@/lib/sports';
@@ -16,10 +17,10 @@ export const groupCode = (code: string) => code.replace(/(\d{4})(?=\d)/g, '$1 ')
 /** The printed ticket. On tickets one credit is one birr of cash. The styles hide it on screen, and hide everything else on paper. */
 export function TicketPaper({ ticket, copy, width }: { ticket: Ticket; copy: boolean; width: 58 | 80 }) {
   const { bars, width: modules } = barcode(ticket.code);
-  // Ticket printers have 8 dots to the millimetre. Whole dots per bar keep the edges sharp.
-  const module = width === 80 ? 0.5 : 0.375;
+  const module = MODULE[width];
+  const across = modules + 2 * QUIET_ZONE; // the white on each side is part of the barcode, so nothing can crowd it
   return (
-    <div className="paper" style={{ width: `${width - 8}mm` }}>
+    <div className="paper" style={{ width: slipWidth(width) }}>
       <p className="paper-name">GreyHouse</p>
       {copy && <p className="paper-copy">COPY</p>}
       <p className="paper-race">{ticket.event}</p>
@@ -79,8 +80,8 @@ export function TicketPaper({ ticket, copy, width }: { ticket: Ticket; copy: boo
         </p>
       )}
       <svg
-        viewBox={`0 0 ${modules} 30`} preserveAspectRatio="none" shapeRendering="crispEdges" role="img"
-        aria-label={`Barcode ${ticket.code}`} style={{ width: `${modules * module}mm`, height: '16mm' }}
+        viewBox={`${-QUIET_ZONE} 0 ${across} 30`} preserveAspectRatio="none" shapeRendering="crispEdges" role="img"
+        aria-label={`Barcode ${ticket.code}`} style={{ width: `${across * module}mm`, height: '16mm' }}
       >
         {bars.map(([at, wide]) => <rect key={at} x={at} y={0} width={wide} height={30} />)}
       </svg>

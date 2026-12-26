@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { cashOutNow } from '@/app/cashier-actions';
 import type { Cashout } from '@/lib/cashier';
 import { credits, signed } from '@/lib/format';
-import { paperWidth } from '@/lib/paper-width';
+import { paperWidth, slipWidth } from '@/lib/paper-width';
 
 /** The button that hands the turnover over, and the slip it prints. */
 export function CashOut({ net, empty }: { net: number; empty: boolean }) {
@@ -39,7 +39,7 @@ export function CashOut({ net, empty }: { net: number; empty: boolean }) {
             Cashed out {signed(slip.net)} birr. <button type="button" className="link-button" onClick={() => window.print()}>Print again</button>
           </p>
           {/* Straight in <main>, as the printer shows only a paper there and hides the rest of the page. */}
-          {createPortal(<div className="paper" style={{ width: `${width - 8}mm` }}>
+          {createPortal(<div className="paper" style={{ width: slipWidth(width) }}>
             <p className="paper-name">GreyHouse</p>
             <p className="paper-race">Cash out</p>
             <p>{slip.place}</p>
